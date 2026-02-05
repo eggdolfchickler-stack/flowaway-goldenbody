@@ -662,7 +662,7 @@ mainContainer.appendChild(themeRow);
     newWindow.style.padding = "6px 10px";
     newWindow.style.cursor = "pointer";
     newWindow.addEventListener("click", () => {
-      settings("/", 50, 50);
+      settings(50, 50);
       menu.remove();
     });
     menu.appendChild(newWindow);
