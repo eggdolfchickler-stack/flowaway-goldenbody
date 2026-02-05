@@ -23,14 +23,13 @@
     return s;
   }
 
-let browser = function (
+browser = function (
     preloadlink = null,
     preloadsize = 100,
     posX = 20,
     posY = 20,
   ) {
     let status;
-
 async function updateSiteSettings(iframe, content) {
     data.enableURLSync = content.enableURLSync;
     content.updateSiteSettings = true;
@@ -331,7 +330,7 @@ function openPermissionsUI(url, iframe, anchorRect = null) {
       var topBar = false;
       if (!topBar) {
         topBar = document.createElement("div");
-        topBar.className = "browserTopBar";
+        topBar.className = "appTopBar";
         topBar.style.display = "flex";
         topBar.style.justifyContent = "flex-end";
         topBar.style.alignItems = "center";
@@ -3517,14 +3516,14 @@ try{        if (
     e.preventDefault();
 
     // Remove existing menus
-    document.querySelectorAll(".browser-menu").forEach((m) => m.remove());
+    document.querySelectorAll(".app-menu").forEach((m) => m.remove());
 
     const menu = document.createElement("div");
     browsermenu = menu;
     try {
       removeotherMenus('browser');
     } catch (e) {}
-    menu.className = "browser-menu";
+    menu.className = "app-menu";
     Object.assign(menu.style, {
       position: "fixed",
       top: `0px`,
@@ -3698,17 +3697,43 @@ try{        if (
     browsermenuhandler(e, (needremove = false));
   }
   let babtn = document.getElementById("browserapp");
+  debugger;
   babtn.addEventListener("contextmenu", bhl1);
   try {
-  sysScript.addEventListener('load', () => {
-    for (const browserButton of browserButtons) {
-    browserButton.addEventListener("contextmenu", browsermenuhandler);
-  }});
-} catch(e) {
-    console.error('failed to add contextmenu, retrying in 1 second');
-    setTimeout(() => {
-    for (const browserButton of browserButtons) {
-    browserButton.addEventListener("contextmenu", browsermenuhandler);
+    // Use a MutationObserver to attach contextmenu listeners when taskbar buttons appear.
+    // Mark buttons as bound via dataset to avoid duplicate listeners.
+    function attachBrowserContext(btn) {
+      try {
+        if (!btn || !(btn instanceof HTMLElement)) return;
+        if (btn.dataset && btn.dataset.browserContextBound) return;
+        if (!btn.id || !btn.id.startsWith("🌐")) return;
+        btn.addEventListener("contextmenu", browsermenuhandler);
+        if (btn.dataset) btn.dataset.browserContextBound = "1";
+        browserButtons.push(btn);
+      } catch (e) {}
     }
-}, 1000);
-}
+
+    // Attach to existing buttons now
+    try {
+      const existing = (typeof taskbar !== 'undefined' && taskbar) ? taskbar.querySelectorAll('button') : document.querySelectorAll('button');
+      for (const b of existing) attachBrowserContext(b);
+    } catch (e) {}
+
+    // Observe additions under the taskbar (fallback to body if taskbar not present)
+    const observerTarget = (typeof taskbar !== 'undefined' && taskbar) ? taskbar : document.body;
+    const mo = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        for (const n of m.addedNodes) {
+          if (!(n instanceof HTMLElement)) continue;
+          if (n.matches && n.matches('button')) {
+            attachBrowserContext(n);
+          } else {
+            try { n.querySelectorAll && n.querySelectorAll('button') && n.querySelectorAll('button').forEach(attachBrowserContext); } catch (e) {}
+          }
+        }
+      }
+    });
+    mo.observe(observerTarget, { childList: true, subtree: true });
+  } catch (e) {
+    console.error('failed to attach browser context handlers', e);
+  }

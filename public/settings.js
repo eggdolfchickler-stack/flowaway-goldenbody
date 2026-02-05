@@ -2,7 +2,7 @@
   let allSettings = [];
   let settingsId = 0;
 
-let settings = function (posX = 50, posY = 50) {
+settings = function (posX = 50, posY = 50) {
     startMenu.style.display = 'none';
       async function post(data) {
         const res = await fetch(zmcdserver, {
@@ -42,7 +42,7 @@ let settings = function (posX = 50, posY = 50) {
     var topBar = false;
     if (!topBar) {
       topBar = document.createElement("div");
-      topBar.className = "browserTopBar";
+      topBar.className = "appTopBar";
       topBar.style.display = "flex";
       topBar.style.justifyContent = "flex-end";
       topBar.style.alignItems = "center";
@@ -595,14 +595,14 @@ mainContainer.appendChild(themeRow);
     e.preventDefault();
 
     // Remove any existing menus
-    document.querySelectorAll(".browser-menu").forEach((m) => m.remove());
+    document.querySelectorAll(".app-menu").forEach((m) => m.remove());
 
     const menu = document.createElement("div");
     settingsmenu = menu;
     try {
         removeOtherMenus('settings');
     } catch (e) {}
-    menu.className = "browser-menu";
+    menu.className = "app-menu";
     Object.assign(menu.style, {
       position: "fixed",
       left: `${e.clientX}px`,
@@ -777,20 +777,40 @@ mainContainer.appendChild(themeRow);
     settingsContextMenu(e, (needremove = false));
   }
   let sbtn = document.getElementById("settingsapp");
-  sbtn.addEventListener("click", function () {
-    settings();
-  });
   sbtn.addEventListener("contextmenu", ehl1);
+
+// Use MutationObserver to attach contextmenu listeners to taskbar/start buttons for Settings
 try {
-  sysScript.addEventListener('load', () => {
-    for (const settingsButton of settingsButtons) {
-    settingsButton.addEventListener("contextmenu", settingsContextMenu);
-  }});
-} catch(e) {
-    console.error('failed to add contextmenu, retrying in 1 second');
-    setTimeout(() => {
-    for (const settingsButton of settingsButtons) {
-    settingsButton.addEventListener("contextmenu", settingsContextMenu);
+  function attachSettingsContext(btn) {
+    try {
+      if (!btn || !(btn instanceof HTMLElement)) return;
+      if (btn.dataset && btn.dataset.settingsContextBound) return;
+      const aid = (btn.dataset && btn.dataset.appId) || btn.id || '';
+      if (!(String(aid) === 'settings' || String(aid) === 'settingsapp')) return;
+      btn.addEventListener('contextmenu', settingsContextMenu);
+      if (btn.dataset) btn.dataset.settingsContextBound = '1';
+      settingsButtons.push(btn);
+    } catch (e) {}
+  }
+
+  try {
+    const existing = (typeof taskbar !== 'undefined' && taskbar) ? taskbar.querySelectorAll('button') : document.querySelectorAll('button');
+    for (const b of existing) attachSettingsContext(b);
+  } catch (e) {}
+
+  const observerTarget = (typeof taskbar !== 'undefined' && taskbar) ? taskbar : document.body;
+  const mo = new MutationObserver((mutations) => {
+    for (const m of mutations) {
+      for (const n of m.addedNodes) {
+        if (!(n instanceof HTMLElement)) continue;
+        if (n.matches && n.matches('button')) attachSettingsContext(n);
+        else {
+          try { n.querySelectorAll && n.querySelectorAll('button') && n.querySelectorAll('button').forEach(attachSettingsContext); } catch (e) {}
+        }
+      }
     }
-}, 1000);
+  });
+  mo.observe(observerTarget, { childList: true, subtree: true });
+} catch (e) {
+  console.error('failed to attach settings context handlers', e);
 }

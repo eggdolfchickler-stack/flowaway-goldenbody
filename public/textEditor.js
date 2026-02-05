@@ -2,7 +2,7 @@
   let alltextEditor = [];
   let textEditorId = 0;
 
-let textEditor = function (path, posX = 50, posY = 50) {
+textEditor = function (path, posX = 50, posY = 50) {
   let hasFileOpen = false;
   let editorName;
     if (!window.treeData) {window.loadTree();}
@@ -45,7 +45,7 @@ let textEditor = function (path, posX = 50, posY = 50) {
     var topBar = false;
     if (!topBar) {
       topBar = document.createElement("div");
-      topBar.className = "browserTopBar";
+      topBar.className = "appTopBar";
       topBar.style.display = "flex";
       topBar.style.justifyContent = "flex-end";
       topBar.style.alignItems = "center";
@@ -338,7 +338,7 @@ let textEditor = function (path, posX = 50, posY = 50) {
       const titleLabel = document.createElement('div');
       const visibleName = `Untitled text`;
       titleLabel.textContent = visibleName;
-      Object.assign(titleLabel.style, { fontWeight: '600', fontSize: '14px' });
+      Object.assign(titleLabel.style, { fontWeight: '600', fontSize: '14px', color: data.dark ? '#fff' : '#000' });
 
       const newBtn = document.createElement('button');
       newBtn.textContent = 'New';
@@ -1147,14 +1147,14 @@ let textEditor = function (path, posX = 50, posY = 50) {
     e.preventDefault();
 
     // Remove any existing menus
-    document.querySelectorAll(".browser-menu").forEach((m) => m.remove());
+    document.querySelectorAll(".app-menu").forEach((m) => m.remove());
 
     const menu = document.createElement("div");
     textEditormenu = menu;
     try {
         removeOtherMenus('textEditor');
     } catch (e) {}
-    menu.className = "browser-menu";
+    menu.className = "app-menu";
     Object.assign(menu.style, {
       position: "fixed",
       left: `${e.clientX}px`,
@@ -1329,20 +1329,39 @@ let textEditor = function (path, posX = 50, posY = 50) {
     textEditorContextMenu(e, (needremove = false));
   }
   let txtbtn = document.getElementById("editorapp");
-  txtbtn.addEventListener("click", function () {
-    textEditor();
-  });
   txtbtn.addEventListener("contextmenu", ehl1);
+// Use MutationObserver to attach contextmenu listeners to taskbar/start buttons for Text Editor
 try {
-  sysScript.addEventListener('load', () => {
-    for (const textEditorButton of textEditorButtons) {
-    textEditorButton.addEventListener("contextmenu", textEditorContextMenu);
-  }});
-} catch(e) {
-    console.error('failed to add contextmenu, retrying in 1 second');
-    setTimeout(() => {
-    for (const textEditorButton of textEditorButtons) {
-    textEditorButton.addEventListener("contextmenu", textEditorContextMenu);
+  function attachTextEditorContext(btn) {
+    try {
+      if (!btn || !(btn instanceof HTMLElement)) return;
+      if (btn.dataset && btn.dataset.textEditorContextBound) return;
+      const aid = (btn.dataset && btn.dataset.appId) || btn.id || '';
+      if (!(String(aid) === 'textEditor' || String(aid) === 'editorapp')) return;
+      btn.addEventListener('contextmenu', textEditorContextMenu);
+      if (btn.dataset) btn.dataset.textEditorContextBound = '1';
+      textEditorButtons.push(btn);
+    } catch (e) {}
+  }
+
+  try {
+    const existing = (typeof taskbar !== 'undefined' && taskbar) ? taskbar.querySelectorAll('button') : document.querySelectorAll('button');
+    for (const b of existing) attachTextEditorContext(b);
+  } catch (e) {}
+
+  const observerTarget = (typeof taskbar !== 'undefined' && taskbar) ? taskbar : document.body;
+  const mo = new MutationObserver((mutations) => {
+    for (const m of mutations) {
+      for (const n of m.addedNodes) {
+        if (!(n instanceof HTMLElement)) continue;
+        if (n.matches && n.matches('button')) attachTextEditorContext(n);
+        else {
+          try { n.querySelectorAll && n.querySelectorAll('button') && n.querySelectorAll('button').forEach(attachTextEditorContext); } catch (e) {}
+        }
+      }
     }
-}, 1000);
+  });
+  mo.observe(observerTarget, { childList: true, subtree: true });
+} catch (e) {
+  console.error('failed to attach textEditor context handlers', e);
 }

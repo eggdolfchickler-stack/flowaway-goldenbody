@@ -35,7 +35,7 @@ root.classList.add('fileExplorer');
     var topBar = false;
     if (!topBar) {
       topBar = document.createElement("div");
-      topBar.className = "browserTopBar";
+      topBar.className = "appTopBar";
       topBar.style.display = "flex";
       topBar.style.justifyContent = "flex-end";
       topBar.style.alignItems = "center";
@@ -1456,14 +1456,14 @@ function handleSelection(e, item, items, index) {
     e.preventDefault();
 
     // Remove any existing menus
-    document.querySelectorAll(".browser-menu").forEach((m) => m.remove());
+    document.querySelectorAll(".app-menu").forEach((m) => m.remove());
 
     const menu = document.createElement("div");
     explorermenu = menu;
     try {
         removeOtherMenus('fileExplorer');
     } catch (e) {}
-    menu.className = "browser-menu";
+    menu.className = "app-menu";
     Object.assign(menu.style, {
       position: "fixed",
       left: `${e.clientX}px`,
@@ -1637,20 +1637,40 @@ function handleSelection(e, item, items, index) {
     fileExplorerContextMenu(e, (needremove = false));
   }
   let ebtn = document.getElementById("explorerapp");
-  ebtn.addEventListener("click", function () {
-    fileExplorer();
-  });
-  ebtn.addEventListener("contextmenu", ehl1);
+  debugger;
+    ebtn.addEventListener("contextmenu", ehl1);
+// Use MutationObserver to attach contextmenu listeners to taskbar/start buttons for File Explorer
+try {
+  function attachFileExplorerContext(btn) {
+    try {
+      if (!btn || !(btn instanceof HTMLElement)) return;
+      if (btn.dataset && btn.dataset.fileExplorerContextBound) return;
+      const aid = (btn.dataset && btn.dataset.appId) || btn.id || '';
+      if (!(String(aid) === 'fileExplorer' || String(aid) === 'fileExplorerapp' || String(aid).toLowerCase().includes('explorer'))) return;
+      btn.addEventListener('contextmenu', fileExplorerContextMenu);
+      if (btn.dataset) btn.dataset.fileExplorerContextBound = '1';
+      fileExplorerButtons.push(btn);
+    } catch (e) {}
+  }
+
   try {
-  sysScript.addEventListener('load', () => {
-    for (const explorerButton of explorerButtons) {
-    explorerButton.addEventListener("contextmenu", fileExplorerContextMenu);
-  }});
-} catch(e) {
-    console.error('failed to add contextmenu, retrying in 1 second');
-    setTimeout(() => {
-    for (const explorerButton of explorerButtons) {
-    explorerButton.addEventListener("contextmenu", fileExplorerContextMenu);
+    const existing = (typeof taskbar !== 'undefined' && taskbar) ? taskbar.querySelectorAll('button') : document.querySelectorAll('button');
+    for (const b of existing) attachFileExplorerContext(b);
+  } catch (e) {}
+
+  const observerTarget = (typeof taskbar !== 'undefined' && taskbar) ? taskbar : document.body;
+  const mo = new MutationObserver((mutations) => {
+    for (const m of mutations) {
+      for (const n of m.addedNodes) {
+        if (!(n instanceof HTMLElement)) continue;
+        if (n.matches && n.matches('button')) attachFileExplorerContext(n);
+        else {
+          try { n.querySelectorAll && n.querySelectorAll('button') && n.querySelectorAll('button').forEach(attachFileExplorerContext); } catch (e) {}
+        }
+      }
     }
-}, 1000);
+  });
+  mo.observe(observerTarget, { childList: true, subtree: true });
+} catch (e) {
+  console.error('failed to attach fileExplorer context handlers', e);
 }
