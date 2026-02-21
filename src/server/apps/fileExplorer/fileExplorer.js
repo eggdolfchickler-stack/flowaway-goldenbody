@@ -417,6 +417,10 @@ root.classList.add('fileExplorer');
       let loadTree = async function () {
         const data = await post({ initFE: true });
         treeData = data.tree;
+        // Restore clipboard from server
+        if (data.clipboard && Array.isArray(data.clipboard)) {
+          clipboard = data.clipboard;
+        }
         render();
       };
 
@@ -831,6 +835,7 @@ function handleSelection(e, item, items, index) {
         render();
         const targetPath = [...currentPath]; // current folder path array
         directions.push({addFolder: true, path: targetPath.join("/"), name: folderName});
+        triggerAutosave();
       }
 
       async function createFile() {
@@ -843,6 +848,7 @@ function handleSelection(e, item, items, index) {
         render();
         const targetPath = [...currentPath]; // current folder path array
         directions.push({addFile: true, path: targetPath.join("/") + '/' + fileName});
+        triggerAutosave();
       }
 
       // --- ADD BUTTONS ---
@@ -928,6 +934,7 @@ function handleSelection(e, item, items, index) {
         targetPath.splice(0, 1);
         directions.push({paste: true, path: targetPath.join("/")});
         render();
+        triggerAutosave();
         }
       };
       let handlecopy = (e) => {
@@ -1021,6 +1028,7 @@ function handleSelection(e, item, items, index) {
             selectedItems = [];
             selectedItem = null;
             render();
+            triggerAutosave();
           });
         }
 
@@ -1116,6 +1124,7 @@ function handleSelection(e, item, items, index) {
               render();
             const targetPath = [...currentPath]; // current folder path array
             directions.push({rename: true, path: targetPath.join("/") + '/' + oldName, newName: newName});
+            triggerAutosave();
             };
 
             input.onblur = finish;
@@ -1246,18 +1255,34 @@ function handleSelection(e, item, items, index) {
         currentPath = ["root"];
         render();
       };
+      
+      // Debounced autosave timer
+      let autosaveTimer = null;
+      const AUTOSAVE_DELAY = 800; // ms
+      
       let handlesave = async (e) => {
         // console.log(directions);
         directions.push({end: true});
-        await post({
+        const response = await post({
           saveSnapshot: true,
           directions: directions
         });
         directions = [];
-        clipboard = [];
+        // // Restore clipboard from server response (keep existing if not returned)
+        // if (response.clipboard && Array.isArray(response.clipboard)) {
+        //   clipboard = response.clipboard;
+        // }
         saveBtn.textContent = "💾 Saved!";
         setTimeout(() => (saveBtn.textContent = "💾 Save"), 1000);
       };
+      
+      // Autosave on change with debounce
+      let triggerAutosave = () => {
+        if (directions.length === 0) return; // nothing to save
+        clearTimeout(autosaveTimer);
+        autosaveTimer = setTimeout(() => handlesave(), AUTOSAVE_DELAY);
+      };
+      
       saveBtn.onclick = handlesave;
       // root.addEventListener("mouseup", handlesave);
       // --- Upload helpers ---
@@ -1638,7 +1663,6 @@ function handleSelection(e, item, items, index) {
 
 
   window.addEventListener("appUpdated", (e) => {
-    debugger;
   var ebtn = document.getElementById("explorerapp");
     ebtn.addEventListener("contextmenu",   function ehl1(e) {
     fileExplorerContextMenu(e, (needremove = false));
