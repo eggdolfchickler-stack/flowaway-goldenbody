@@ -297,7 +297,7 @@ async function showAppPermissionPrompt(appName, permissionType, diffmsg = false,
     });
     window.addEventListener("message", (event) => {
         if (event.data.clickOnApp) {
-            const clickEvent = new MouseEvent("click", {
+            const clickEvent = new PointerEvent("click", {
                 bubbles: true,
                 cancelable: true,
                 view: window,
@@ -319,10 +319,10 @@ async function showAppPermissionPrompt(appName, permissionType, diffmsg = false,
             });
             keyEvent.__gbComboKey = event.data.comboKey || "";
             keyEvent.__gbOriginalKey = event.data.key || "";
-            window.dispatchEvent(keyEvent);
+            document.dispatchEvent(keyEvent);
         } else if (event.data.pointerdownOnApp || event.data.pointerupOnApp) {
             const type = event.data.pointerdownOnApp ? "pointerdown" : "pointerup";
-            const mouseEvent = new MouseEvent(type, {
+            const mouseEvent = new PointerEvent(type, {
                 bubbles: true,
                 cancelable: true,
                 view: window,
@@ -335,7 +335,7 @@ async function showAppPermissionPrompt(appName, permissionType, diffmsg = false,
                 metaKey: !!event.data.meta,
                 composed: true,
             });
-            window.dispatchEvent(mouseEvent);
+            document.dispatchEvent(mouseEvent);
         }
     });
 
@@ -351,7 +351,7 @@ async function showAppPermissionPrompt(appName, permissionType, diffmsg = false,
         }
         let appName = e.detail.appName;
         if (!window.protectedGlobals.appPerms[appName]) {
-            window.protectedGlobals.appPerms[appName] = { storage: "ask", notification: "ask", launch: "ask" };
+            window.protectedGlobals.appPerms[appName] = { storage: "ask", notification: "ask", launchApp: "ask" };
         }
         if (e.detail.data?.alert) {
             if (window.protectedGlobals.appPerms[appName].notification === "ask") {
@@ -503,6 +503,23 @@ async function showAppPermissionPrompt(appName, permissionType, diffmsg = false,
         }
         if (!e.detail.data.path) return;
         if (typeof options !== "object" || options === null) options = undefined;
+
+        function postReadFileResponse(source, requestId, result) {
+            let stream = null;
+            if (result instanceof ReadableStream) {
+                stream = result;
+            } else if (result?.fileContent instanceof ReadableStream) {
+                stream = result.fileContent;
+            }
+
+            const payload = { readFileResult: true, result, requestId };
+            if (stream) {
+                source.postMessage(payload, "*", [stream]);
+            } else {
+                source.postMessage(payload, "*");
+            }
+        }
+
         async function sendResponse() {
             const rawKey = e.detail.data.key;
             const key = rawKey === undefined || rawKey === null || String(rawKey) === "" ? null : rawKey;
@@ -517,12 +534,13 @@ async function showAppPermissionPrompt(appName, permissionType, diffmsg = false,
             if (e.detail.data.readFile) {
                 if (externalKeyAllowed || isDownloadsPath(path)) {
                     result = await window.protectedGlobals.ReadFile(path, options);
-                    source.postMessage({ readFileResult: true, result: result, requestId: requestId }, "*");
+                    postReadFileResponse(source, requestId, result);
                     return;
                 }
                 path = "systemfiles/runtime/apps/" + e.detail.from + "/" + path;
                 result = await window.protectedGlobals.ReadFile(path, options);
-                source.postMessage({ readFileResult: true, result: result, requestId: requestId }, "*");
+                postReadFileResponse(source, requestId, result);
+                return;
             } else if (e.detail.data.readFolder) {
                 if (externalKeyAllowed || isDownloadsPath(path)) {
                     result = await window.protectedGlobals.ReadFolder(path, options);
@@ -682,14 +700,14 @@ async function showAppPermissionPrompt(appName, permissionType, diffmsg = false,
         const keyWasProvided = !!key;
         const externalWriteRequest = keyWasProvided && isExternalKeyAllowed(path, key, appName);
         const invalidHandleRequest = keyWasProvided && !externalWriteRequest;
-        const isReadOnlyRequest = !e.detail.data.readFile && !e.detail.data.readFolder && !e.detail.data.folderExists && !e.detail.data.fileExists;
+        const nonReadOnlyRequest = !e.detail.data.readFile && !e.detail.data.readFolder && !e.detail.data.folderExists && !e.detail.data.fileExists;
 
         if (invalidHandleRequest) {
             source.postMessage({ error: "Invalid handle for filesystem access", requestId: requestId }, "*");
             return;
         }
 
-        if (isReadOnlyRequest) {
+        if (nonReadOnlyRequest) {
             if (externalWriteRequest) {
                 sendProtectedResponse(true);
             } else if (window.protectedGlobals.appPerms[appName].storage === "true") {

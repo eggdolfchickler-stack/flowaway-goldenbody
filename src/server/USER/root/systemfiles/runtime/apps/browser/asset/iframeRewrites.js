@@ -678,8 +678,8 @@ function getAbsoluteMousePosition(e) {
             };
 
             setTimeout(() => {
-              window.dispatchEvent(new MouseEvent(e.type, init));
-              document.dispatchEvent(new MouseEvent(e.type, init));
+              window.dispatchEvent(new PointerEvent(e.type, init));
+              document.dispatchEvent(new PointerEvent(e.type, init));
             }, 10);
           }
           frame.contentWindow.addEventListener('pointerup', generatePointerEvent);

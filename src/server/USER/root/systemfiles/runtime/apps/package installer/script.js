@@ -29,54 +29,139 @@ window.packageInstallerGlobals.parseZipData = window.packageInstallerGlobals.par
     }
   }
 
-  const unzipResult = await new Promise((resolve, reject) => {
+  const workerSource = `
     try {
-      window.fflate.unzip(zipDataBytes, (error, data) => {
-        if (error) {
-          reject(error);
-        } else {
-          resolve(data);
+      eval(${JSON.stringify(window.protectedGlobals.fflateText)});
+
+      self.onmessage = function(event) {
+        try {
+          const zipBytes = new Uint8Array(event.data.archiveBuffer);
+          const unzipResult = self.fflate.unzipSync(zipBytes);
+          const entries = [];
+          const transferables = [];
+
+          for (const [rawPath, content] of Object.entries(unzipResult || {})) {
+            const bytes = content instanceof Uint8Array
+              ? content
+              : new Uint8Array(content || []);
+            const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+            entries.push([String(rawPath), buffer]);
+            transferables.push(buffer);
+          }
+
+          self.postMessage({ ok: true, stage: 'complete', entries: entries }, transferables);
+        } catch (error) {
+          self.postMessage({
+            ok: false,
+            stage: 'error',
+            error: error && error.message ? error.message : String(error)
+          });
         }
-      });
+      };
+
+      self.postMessage({ ok: true, stage: 'ready' });
     } catch (error) {
-      reject(error);
+      self.postMessage({
+        ok: false,
+        stage: 'startup',
+        error: error && error.message ? error.message : String(error)
+      });
     }
-  });
+  `;
 
-  const files = {};
-  for (const [rawPath, content] of Object.entries(unzipResult || {})) {
-    const normalizedPath = String(rawPath).replace(/\\/g, '/');
-    const isDir = normalizedPath.endsWith('/');
-    const bytes = content instanceof Uint8Array ? content : new Uint8Array(content || []);
+  const blobUrl = URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' }));
+  const worker = new Worker(blobUrl);
 
-    files[normalizedPath] = {
-      dir: isDir,
-      _data: bytes,
-      async: async (type) => {
-        if (isDir) {
-          return new ArrayBuffer(0);
+  let timeoutId = null;
+  const archiveBuffer = zipDataBytes.buffer.slice(
+    zipDataBytes.byteOffset,
+    zipDataBytes.byteOffset + zipDataBytes.byteLength
+  );
+
+  try {
+    const unzipResultEntries = await new Promise((resolve, reject) => {
+      let ready = false;
+
+      worker.addEventListener('message', (event) => {
+        const payload = event.data || {};
+
+        if (payload.stage === 'ready' && payload.ok) {
+          ready = true;
+          clearTimeout(timeoutId);
+          timeoutId = setTimeout(() => {
+            reject(new Error('ZIP decompression timed out'));
+          }, 5 * 60 * 1000);
+
+          worker.postMessage({ archiveBuffer }, [archiveBuffer]);
+          return;
         }
-        if (type === 'string' || type === 'text') {
-          return new TextDecoder('utf-8').decode(bytes);
+
+        if (payload.stage === 'complete' && payload.ok) {
+          clearTimeout(timeoutId);
+          resolve(payload.entries || []);
+          return;
         }
-        if (type === 'uint8array') {
+
+        clearTimeout(timeoutId);
+        reject(new Error(payload.error || 'ZIP decompression failed'));
+      });
+
+      worker.addEventListener('error', (event) => {
+        clearTimeout(timeoutId);
+        reject(new Error(event.message || 'ZIP decompression worker failed'));
+      });
+
+      worker.addEventListener('messageerror', () => {
+        clearTimeout(timeoutId);
+        reject(new Error('ZIP decompression worker could not receive or send data'));
+      });
+
+      timeoutId = setTimeout(() => {
+        reject(new Error(ready
+          ? 'ZIP decompression timed out'
+          : 'ZIP decompression worker did not start'));
+      }, 30 * 1000);
+    });
+
+    const files = {};
+    for (const [rawPath, buffer] of unzipResultEntries) {
+      const normalizedPath = String(rawPath).replace(/\\/g, '/');
+      const isDir = normalizedPath.endsWith('/');
+      const bytes = isDir ? new Uint8Array(0) : new Uint8Array(buffer);
+
+      files[normalizedPath] = {
+        dir: isDir,
+        _data: bytes,
+        async: async (type) => {
+          if (isDir) {
+            return new ArrayBuffer(0);
+          }
+          if (type === 'string' || type === 'text') {
+            return new TextDecoder('utf-8').decode(bytes);
+          }
+          if (type === 'uint8array') {
+            return bytes;
+          }
+          if (type === 'arraybuffer') {
+            return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+          }
           return bytes;
-        }
-        if (type === 'arraybuffer') {
-          return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-        }
-        return bytes;
-      },
-      asText: async () => new TextDecoder('utf-8').decode(bytes),
-      asUint8Array: async () => bytes,
-      asArrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
-    };
-  }
+        },
+        asText: async () => new TextDecoder('utf-8').decode(bytes),
+        asUint8Array: async () => bytes,
+        asArrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+      };
+    }
 
-  return {
-    files,
-    file: (path) => files[path] || null,
-  };
+    return {
+      files,
+      file: (path) => files[path] || null,
+    };
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
+    worker.terminate();
+    URL.revokeObjectURL(blobUrl);
+  }
 };
 
 window.packageInstallerGlobals.getMasterJsApiKey = async function () {
@@ -323,7 +408,12 @@ window.packageInstaller = function (path = undefined, posX = 50, posY = 50) {
   }
   let root = window.protectedGlobals.apptools.createRoot('App Installer', posX, posY);
   let topbar = window.protectedGlobals.apptools.createTitlebar(root);
-
+  let instance = window.protectedGlobals.apptools.api.createAppInstance({
+    rootElement: root,
+    title: "App Installer",
+    btnMax: topbar ? topbar.querySelector(".btnMaxColor") : null,
+  });
+  window.protectedGlobals.apptools.api.trackInstance(instance, "App Installer");
   // Helper functions
   function escapeHtml(text) {
     const map = {
@@ -422,14 +512,30 @@ window.packageInstaller = function (path = undefined, posX = 50, posY = 50) {
     statusDiv.textContent = 'Installing, please wait...';
 
     await window.packageInstallerGlobals.ensureFolderExists(baseFolder);
-    const createdFolders = new Set([baseFolder]);
 
     const archiveFiles = Object.keys(zipData.files || {}).filter((entryPath) => !zipData.files[entryPath].dir);
     const packageRootDir = packageMetadata && packageMetadata.entryJsonDir ? packageMetadata.entryJsonDir : '';
 
-    const folderCreates = [];
+    async function runWithConcurrency(items, concurrency, operation) {
+      const list = Array.isArray(items) ? items : [];
+      let nextIndex = 0;
+
+      async function worker() {
+        while (nextIndex < list.length) {
+          const index = nextIndex++;
+          await operation(list[index], index);
+        }
+      }
+
+      await Promise.all(
+        Array.from({ length: Math.min(Math.max(1, concurrency), list.length) }, () => worker())
+      );
+    }
+
+    const folderPaths = [];
+    const createdFolders = new Set([baseFolder]);
+
     for (const filePath of archiveFiles) {
-      const file = zipData.files[filePath];
       const normalizedPath = String(filePath).replace(/\\/g, '/');
 
       let relativePath = normalizedPath;
@@ -449,14 +555,16 @@ window.packageInstaller = function (path = undefined, posX = 50, posY = 50) {
       const folderPath = fullPath.substring(0, fullPath.lastIndexOf('/')) || baseFolder;
       if (!createdFolders.has(folderPath)) {
         createdFolders.add(folderPath);
-        folderCreates.push(window.packageInstallerGlobals.ensureFolderExists(folderPath));
+        folderPaths.push(folderPath);
       }
     }
-    await Promise.all(folderCreates);
 
-    const writeTasks = [];
+    await runWithConcurrency(folderPaths, 4, async (folderPath) => {
+      await window.packageInstallerGlobals.ensureFolderExists(folderPath);
+    });
+
+    const writeFiles = [];
     for (const filePath of archiveFiles) {
-      const file = zipData.files[filePath];
       const normalizedPath = String(filePath).replace(/\\/g, '/');
 
       let relativePath = normalizedPath;
@@ -472,14 +580,22 @@ window.packageInstaller = function (path = undefined, posX = 50, posY = 50) {
 
       if (!relativePath) continue;
 
-      const fullPath = `${baseFolder}/${relativePath}`;
-      writeTasks.push(
-        file.async('arraybuffer').then((fileContent) =>
-          window.protectedGlobals.WriteFile(fullPath, fileContent, { buffer: true })
-        )
-      );
+      writeFiles.push({
+        file: zipData.files[filePath],
+        fullPath: `${baseFolder}/${relativePath}`,
+      });
     }
-    await Promise.all(writeTasks);
+
+    let completedWrites = 0;
+    await runWithConcurrency(writeFiles, 4, async ({ file, fullPath }) => {
+      const fileContent = await file.async('arraybuffer');
+      const result = await window.protectedGlobals.WriteFile(fullPath, fileContent, { buffer: true });
+      if (result && result.error) {
+        throw new Error(result.error);
+      }
+      completedWrites++;
+      statusDiv.textContent = `Installing... ${completedWrites}/${writeFiles.length} files`;
+    });
 
     const useJsApi = Boolean(packageMetadata?.entryData && packageMetadata.entryData.requestAdminPerm === true);
     if (useJsApi) {
@@ -595,7 +711,7 @@ window.packageInstaller = function (path = undefined, posX = 50, posY = 50) {
           <input id="installPassword" type="password" style="padding:8px; border:1px solid var(--panel-border); border-radius:4px; background:var(--panel-bg); color:var(--text-color);">
         </label>
 
-        <div style="display: flex; gap: 10px;">
+        <div style="display: flex; gap: 10px; flex: 0 0 auto;">
           <button id="cancelBtn" style="
             padding: 8px 16px;
             background-color: var(--panel-bg);
@@ -618,7 +734,7 @@ window.packageInstaller = function (path = undefined, posX = 50, posY = 50) {
           ">Continue</button>
         </div>
 
-        <div id="installStatus" style="font-size: 14px; color: var(--muted-color); min-height: 20px;"></div>
+        <div id="installStatus" style="font-size: 14px; color: var(--muted-color); min-height: 20px; flex: 0 0 auto;"></div>
       </div>
     `;
 
@@ -703,7 +819,7 @@ window.packageInstaller = function (path = undefined, posX = 50, posY = 50) {
 
   function showUploadInterface(container) {
     const html = `
-      <div style="display: flex; flex-direction: column; gap: 15px; height: 100%;">
+      <div style="display: flex; flex-direction: column; gap: 15px; height: 100%; min-height: 0; overflow: hidden;">
         <div>
           <h3 style="margin: 0 0 5px 0;">Select Package (.zip files only)</h3>
           <div id="breadcrumb" style="font-size: 12px; color: var(--muted-color); margin-bottom: 10px;">
@@ -712,16 +828,17 @@ window.packageInstaller = function (path = undefined, posX = 50, posY = 50) {
         </div>
         
         <div id="fileList" style="
-          flex: 1;
+          flex: 1 1 0;
+          min-height: 0;
           border: 1px solid var(--panel-border);
           border-radius: 4px;
           overflow-y: auto;
           background-color: var(--panel-bg);
         "></div>
         
-        <div id="status" style="font-size: 13px; color: var(--muted-color); min-height: 20px;"></div>
+        <div id="status" style="font-size: 13px; color: var(--muted-color); min-height: 20px; flex: 0 0 auto;"></div>
         
-        <div style="display: flex; gap: 10px;">
+        <div style="display: flex; gap: 10px; flex: 0 0 auto; margin-bottom: 30px;">
           <button id="cancelBtn" style="
             padding: 8px 16px;
             background-color: var(--panel-bg);
@@ -978,7 +1095,7 @@ window.packageInstaller = function (path = undefined, posX = 50, posY = 50) {
     selectBtn.addEventListener('click', async () => {
       if (selectedFile) {
         try {
-          statusDiv.textContent = 'Reading file...';
+          statusDiv.textContent = 'Staging App...';
           const fileBytes = await window.packageInstallerGlobals.readBinaryFile(selectedFile.path);
           const file = new File([fileBytes], selectedFile.name, { type: 'application/zip' });
           await processUploadedFile(file, container);
@@ -990,7 +1107,7 @@ window.packageInstaller = function (path = undefined, posX = 50, posY = 50) {
     });
     
     cancelBtn.addEventListener('click', () => {
-      container.innerHTML = '';
+      instance.closeWindow();
     });
   }
 
@@ -1021,7 +1138,7 @@ window.packageInstaller = function (path = undefined, posX = 50, posY = 50) {
 
   // Initialize UI
   const container = document.createElement('div');
-  container.style.cssText = 'padding: 20px; font-family: Arial, sans-serif; min-width: 420px;';
+  container.style.cssText = 'padding: 20px; font-family: Arial, sans-serif; min-width: 420px; height: 100%; box-sizing: border-box; overflow: hidden;';
   root.appendChild(container);
   applySystemTheme(container);
 
@@ -1030,11 +1147,4 @@ window.packageInstaller = function (path = undefined, posX = 50, posY = 50) {
   } else {
     installFromPath(container);
   }
-
-  let instance = window.protectedGlobals.apptools.api.createAppInstance({
-    rootElement: root,
-    title: "App Installer",
-    btnMax: topbar ? topbar.querySelector(".btnMaxColor") : null,
-  });
-  window.protectedGlobals.apptools.api.trackInstance(instance, "App Installer");
 };

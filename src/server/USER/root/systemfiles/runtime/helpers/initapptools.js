@@ -715,6 +715,7 @@ window.protectedGlobals.initAppTools = function () {
     };
 
     instance.maximizeWindow = function () {
+      if (instance._isMinimized) return;
       instance.rootElement._cancelResize();
       if (!instance.rootElement || !instance.rootElement.style) return;
       var savedBounds = instance.getBounds();
@@ -726,7 +727,6 @@ window.protectedGlobals.initAppTools = function () {
       instance.rootElement.style.height = window.protectedGlobals.data.autohidetaskbar ? "100%" : `calc(100% - ${window.protectedGlobals.currentTaskbarHeight}px)`;
       instance.rootElement.style.borderRadius = "0px";
       instance._isMaximized = true;
-      instance._isMinimized = false;
       instance.rootElement._apptoolsMaximized = true;
       if (instance.btnMax) {
         window.protectedGlobals.setWindowMaximizeIcon(instance.btnMax, true);

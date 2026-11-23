@@ -150,8 +150,8 @@ if (!config.enableWorkers || !cluster.isMaster) {
     // mount zmcd and fetchfiles handlers under proxy routes
     const download = require('./download');
     const MAX_REQUEST_BODY = 100 * 1024 * 1024; // 100 MB
-    const FETCHFILES_MAX_CONCURRENT = 16;
-    const FETCHFILES_MAX_QUEUE = 800;
+    const FETCHFILES_MAX_CONCURRENT = 300;
+    const FETCHFILES_MAX_QUEUE = 4000;
     let fetchfilesActive = 0;
     const fetchfilesQueue = [];
 
@@ -164,7 +164,7 @@ if (!config.enableWorkers || !cluster.isMaster) {
             logger.error('fetchfiles handler error: ' + e.message);
             try {
                 if (!res.headersSent) {
-                    if (e.message == 'Out of storage: cannot write file') {
+                    if (e.message == 'Storage Exceeded: cannot write file') {
                         res.writeHead(413, { 'Content-Type': 'application/json' });
                         res.end(JSON.stringify({ error: e.message }));
                     } else {

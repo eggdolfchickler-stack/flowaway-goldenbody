@@ -1,7 +1,6 @@
 const fs = require("fs");
 const path = require("path");
 const fsp = require("fs/promises");
-const { getUserUsage } = require("./storageQuota");
 const { withUserLock, writeFileWithQuota, createDirectoryWithQuota, deletePathWithQuota, copyPathWithQuota } = require("./quotaFs");
 const crypto = require("crypto");
 
@@ -39,7 +38,7 @@ function sendSafeError(res, err, fallbackStatus = 500) {
   if (res.headersSent) return;
 
   let status = fallbackStatus;
-  let message = "Operation failed";
+  let message = "Operation Failed";
 
   if (err?.code === "EACCES") {
     status = 403;
@@ -58,7 +57,7 @@ function sendSafeError(res, err, fallbackStatus = 500) {
     message = "Invalid operation";
   } else if (err?.code === "QUOTA_EXCEEDED") {
     status = 413;
-    message = "Out of storage";
+    message = "Storage Exceeded";
   }
 
   console.error("Filesystem operation failed:", err);
@@ -227,40 +226,96 @@ async function buildUserFileTree(rootPath) {
 }
 
 async function getDirRealSizeBytes(root) {
-  async function walk(dir) {
+  const queue = [root];
+  const totals = {
+    real: 0,
+    disk: 0,
+  };
+
+  const MAX_CONCURRENT_DIRS = 4;
+  const MAX_ENTRIES_PER_BATCH = 32;
+
+  let index = 0;
+
+  async function processDirectory(dir) {
+    // Every directory consumes the minimum entry size.
+    totals.disk += MIN_ENTRY_SIZE_BYTES;
+
     let entries;
 
     try {
-      entries = await limit(() => fsp.readdir(dir, { withFileTypes: true }));
-    } catch {
-      return 0;
+      entries = await limit(() =>
+        fsp.readdir(dir, { withFileTypes: true })
+      );
+    } catch (err) {
+      console.error("Failed to read directory:", dir, err);
+      return [];
     }
 
-    const sizes = await Promise.all(
-      entries.map(async (entry) => {
-        const full = safeResolve(dir, entry.name);
+    const directories = [];
 
-        if (entry.isDirectory()) {
-          return walk(full);
-        }
+    for (let i = 0; i < entries.length; i += MAX_ENTRIES_PER_BATCH) {
+      const batch = entries.slice(i, i + MAX_ENTRIES_PER_BATCH);
 
-        if (entry.isFile()) {
-          try {
-            const stat = await limit(() => fsp.lstat(full));
-            return stat.size;
-          } catch {
-            return 0;
+      const results = await Promise.all(
+        batch.map(async (entry) => {
+          const fullPath = path.join(dir, entry.name);
+
+          if (entry.isDirectory()) {
+            return {
+              isDirectory: true,
+              directoryPath: fullPath,
+            };
           }
+
+          if (!entry.isFile()) {
+            return null;
+          }
+
+          try {
+            const stat = await limit(() =>
+              fsp.stat(fullPath)
+            );
+
+            totals.real += stat.size;
+            totals.disk += getEntryDiskSizeBytes(stat.size);
+
+            return null;
+          } catch (err) {
+            console.error("Failed to stat entry:", fullPath, err);
+            return null;
+          }
+        })
+      );
+
+      for (const result of results) {
+        if (result?.isDirectory) {
+          directories.push(result.directoryPath);
         }
+      }
+    }
 
-        return 0;
-      })
-    );
-
-    return sizes.reduce((a, b) => a + b, 0);
+    return directories;
   }
 
-  return walk(root);
+  while (index < queue.length) {
+    const batch = queue.slice(
+      index,
+      index + MAX_CONCURRENT_DIRS
+    );
+
+    index += batch.length;
+
+    const discovered = await Promise.all(
+      batch.map(processDirectory)
+    );
+
+    for (const directories of discovered) {
+      queue.push(...directories);
+    }
+  }
+
+  return totals;
 }
 
 async function authenticateUser(username, authHeader) {
@@ -439,9 +494,9 @@ async function handleRawFileUpload(req, res) {
   const rawBody = getRawBody(req);
 
   return withUserLock(username, async () => {
-    const { loadTreeRequired } = await writeFileWithQuota(username, userRoot, filePath, rawBody, replace);
+    await writeFileWithQuota(username, userRoot, filePath, rawBody, replace);
     res.writeHead(200, { "Content-Type": "application/json" });
-    return res.end(JSON.stringify({ success: true, loadTreeRequired }));
+    return res.end(JSON.stringify({ success: true }));
   });
 }
 
@@ -651,9 +706,9 @@ async function handleFetchfiles(req, res) {
               if (type === "folder") {
                 const folderPath = safeResolve(fullPath, d.name);
                 if (data.directoryDetail) {
-                  const folderRealSize = await getDirRealSizeBytes(folderPath);
-                  result.size = folderRealSize;
-                  result.sizeOnDisk = getEntryDiskSizeBytes(folderRealSize);
+                  const folderSize = await getDirRealSizeBytes(folderPath);
+                  result.size = folderSize.real;
+                  result.sizeOnDisk = folderSize.disk;
                 }
               }
             } catch {}
@@ -1003,12 +1058,7 @@ async function handleFetchfiles(req, res) {
               try {
                 await copyPathWithQuota(username, userRoot, src, dest);
               } catch (err) {
-                if (err?.code === "QUOTA_EXCEEDED") {
-                  success = false;
-                  error = "Out of storage";
-                } else {
-                  throw err;
-                }
+                throw err; // Let the outer try/catch handle quota and other errors
               }
 
               continue;
@@ -1024,7 +1074,7 @@ async function handleFetchfiles(req, res) {
 
         const safePayload = {
           success: result.success,
-          error: result.error || (result.success === false ? "Operation failed" : undefined),
+          error: result.error || (result.success === false ? "Operation Failed" : undefined),
           result: {
             ...(result.checkFolder ? { checkFolder: result.checkFolder } : {}),
             ...(result.checkFile ? { checkFile: result.checkFile } : {}),

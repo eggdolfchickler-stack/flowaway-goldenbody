@@ -147,7 +147,9 @@
   }
 
   let getFilesFromFolder = async function (relPath) {
-    const folderContents = await window.protectedGlobals.ReadFolder(relPath, { detail: true });
+    let folderContents = await window.protectedGlobals.ReadFolder(relPath, { detail: true });
+    if (!Array.isArray(folderContents)) folderContents = await window.protectedGlobals.ReadFolder(relPath, { detail: true }); // retry
+    if (!Array.isArray(folderContents)) throw new Error(`Error message: ${String(folderContents || "unknown error")}`);
     const returnArray = [];
     for (const entry of folderContents) {
       if (entry.type === "file") returnArray.push(entry.path);
@@ -1226,10 +1228,11 @@
         // with a target, the iframe can inspect window.__path__ and use that as its initial file/folder target.
         const launchTarget = path || null;
         let loadtimes = false;
-        let html = `<html><head><script>window.__args = ${JSON.stringify(argObj)};const appName = "${entryObj.id}";window.networkAllowed = ${window.protectedGlobals.statusData.wifiEnabled ? "true" : "false"};window.__path__ = ${JSON.stringify(launchTarget)};window.__dragstripHidden__ = ${hiddenDragstrip};window.__filehandle__ = "${filehandlekey}";window.__curInstanceNum__ = ${instanceNum};window.addEventListener('contextmenu', (e) => {e.preventDefault();});</script></head><body style="margin: 0; padding: 0;"><script>${untrustedIframePatch}</script><script>${scriptText}</script>`;
+        let html = "<html><head>";
         if (entryObj.enableDebugging) {
             html += `<script>Object.defineProperty(window, 'localStorage', { value: {} }); Object.defineProperty(window, 'sessionStorage', { value: {} });</script><script>${window.protectedGlobals.erudaText}</script><script>eruda.init();</script>`;
         }
+        html += `<script>window.__args = ${JSON.stringify(argObj)};const appName = "${entryObj.id}";window.networkAllowed = ${window.protectedGlobals.statusData.wifiEnabled ? "true" : "false"};window.__path__ = ${JSON.stringify(launchTarget)};window.__dragstripHidden__ = ${hiddenDragstrip};window.__filehandle__ = "${filehandlekey}";window.__curInstanceNum__ = ${instanceNum};window.addEventListener('contextmenu', (e) => {e.preventDefault();});</script></head><body style="margin: 0; padding: 0;"><script>${untrustedIframePatch}</script><script>${scriptText}</script>`;
         html += "</body></html>";
         iframe.addEventListener("load", () => {
           loadtimes++;
@@ -1329,6 +1332,8 @@
               y: root.offsetTop,
               width: root.offsetWidth,
               height: root.offsetHeight,
+              maximized: instance._isMaximized,
+              minimized: instance._isMinimized
             };
             e.source.postMessage({ result: bounds, requestId }, "*");
             return;
@@ -1409,15 +1414,6 @@
               "*",
             );
 
-            return;
-          }
-          if (e.data.messageToWorker) {
-            const worker = window.protectedGlobals.workers[appObj.id];
-            if (worker) {
-              worker.postMessage({ messageToWorker: true, data: e.data.message });
-            } else {
-              e.source.postMessage({ error: "No worker found for app " + appObj.id }, "*");
-            }
             return;
           }
           if (e.data.setAskUserBeforeClose) {
@@ -1531,7 +1527,7 @@
             iframe.contentWindow.postMessage({ liveInstanceIndex: liveInstanceIndex, requestId: e.data.requestId }, "*");
           } else if (e.data.getTheme) {
             iframe.contentWindow.postMessage({ requestId: e.data.requestId, theme: window.protectedGlobals.data.dark ? "dark" : "light" }, "*");
-          } else if (e.data.getAvaliableAppsToLaunch) {
+          } else if (e.data.getAvailableAppsToLaunch) {
             iframe.contentWindow.postMessage({ requestId: e.data.requestId, result: JSON.parse(JSON.stringify(window.protectedGlobals.apps)) }, "*");
           }
         });
@@ -1634,16 +1630,6 @@
       entryObj.functionName = functionName;
       jsFile = entryObj.jsFile || "";
       if (jsFile) createIframeContainerAppFunction(entryObj);
-      if (entryObj.headlessJsFile) {
-        let scriptText = await window.protectedGlobals.ReadFile(folderPath + "/" + entryObj.headlessJsFile, { text: true, direct: true });
-        let blob = new Blob([scriptText], { type: "text/javascript" });
-        let url = URL.createObjectURL(blob);
-        const worker = new Worker(url, { name: entryObj.headlessJsFile, source: entryObj.id });
-        worker.onmessage = (e) => {
-          if (e.data?.type === 'launchApp') window.protectedGlobals.launchApp(entryObj.id, e.data?.args);
-        };
-        window.protectedGlobals.workers[entryObj.id] = worker;
-      }
     }
 
     console.log("Found icon file for app " + folderName + ": " + iconFile);
