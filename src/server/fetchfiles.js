@@ -491,9 +491,11 @@ async function handleRawFileUpload(req, res) {
   const replace = String(headers["x-file-replace"] || "true") !== "false";
   const filePath = safeResolve(userRoot, normalizedPath);
   
-  const rawBody = getRawBody(req);
-
   return withUserLock(username, async () => {
+    if (req.aborted || res.destroyed) {
+      return;
+    }
+    const rawBody = getRawBody(req);
     await writeFileWithQuota(username, userRoot, filePath, rawBody, replace);
     res.writeHead(200, { "Content-Type": "application/json" });
     return res.end(JSON.stringify({ success: true }));

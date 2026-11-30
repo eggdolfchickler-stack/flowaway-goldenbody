@@ -270,7 +270,7 @@ window.myAdminAppLauncher = function (posX = 50, posY = 50) {
 
       <h3>Complete normal-app FS API</h3>
       <ul>
-        <li><code>readFile(pathOrHandle, options)</code> — read text, ArrayBuffer, stream, or direct content.</li>
+        <li><code>readFile(pathOrHandle, options)</code> — read text, ArrayBuffer, or stream.</li>
         <li><code>writeFile(pathOrHandle, content, options)</code> — replace or append file content.</li>
         <li><code>readFolder(pathOrHandle, options)</code> — list a directory.</li>
         <li><code>writeFolder(pathOrHandle, options)</code> — create a directory.</li>
@@ -446,7 +446,7 @@ await window.__goldenbodyAPI.launchApp('notesApp', [{ view: 'edit' }]);</code></
       <p>Terminal-worker FS methods accept path strings. Relative paths resolve from the worker's app folder. Except for <code>/systemfiles</code>, which they can only check existence or list entries, terminal workers can access files and folders throughout the virtual filesystem. Reads and mutations under <code>/systemfiles</code> are blocked; only directory listing and existence checks are available there.</p>
       <ul>
         <li><code>api.cwd()</code> — returns the terminal worker's current working directory.</li>
-        <li><code>api.readFile(path, options)</code> — reads text, buffer, stream, or direct content from a path.</li>
+        <li><code>api.readFile(path, options)</code> — reads text, buffer, or stream from a path.</li>
         <li><code>api.writeFile(path, content, options)</code> — writes file content.</li>
         <li><code>api.readFolder(path, options)</code> — lists a directory.</li>
         <li><code>api.writeFolder(path)</code> — creates a directory.</li>

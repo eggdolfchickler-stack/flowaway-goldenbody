@@ -118,42 +118,13 @@ function systemRecoveryRateLimit(req, res) {
     return true;
 }
 
-const newSessionAttempts = new Map();
-function newSessionRateLimit(req, res) {
-    const ip = getRequestIP(req);
-    const now = Date.now();
-
-    const window = 1 * 60 * 1000; // 1 minute
-    const max = 30;
-
-    let data = newSessionAttempts.get(ip);
-
-    if (!data || now - data.time > window) {
-        data = {
-            time: now,
-            count: 0
-        };
-    }
-
-    data.count++;
-    newSessionAttempts.set(ip, data);
-
-    if (data.count > max) {
-        res.writeHead(429);
-        res.end(JSON.stringify({ error: "This action had been rate limited. Try again later."}));
-        return false;
-    }
-
-    return true;
-}
-
 const fetchFilesAttempts = new Map();
 function fetchFilesRateLimit(req, res) {
     const ip = getRequestIP(req);
     const now = Date.now();
 
     const window = 5 * 1000; // 5 seconds
-    const max = 1000;
+    const max = 500;
 
     let data = fetchFilesAttempts.get(ip);
 
@@ -179,7 +150,6 @@ function fetchFilesRateLimit(req, res) {
 setInterval(() => {
     cleanup(zmcdAttempts, 5000);
     cleanup(systemRecoveryAttempts, 5000);
-    cleanup(newSessionAttempts, 2 * 60 * 1000);
     cleanup(fetchFilesAttempts, 90 * 1000);
     cleanup(browserSessionAttempts, 5 * 60 * 1000);
     cleanup(downloadAttempts, 5 * 60 * 1000);
@@ -198,7 +168,6 @@ function cleanup(map, maxAge) {
 module.exports = {
     zmcdRateLimit,
     fetchFilesRateLimit,
-    newSessionRateLimit,
     systemRecoveryRateLimit,
     downloadRateLimit,
     getBrowserSessionRateLimit,

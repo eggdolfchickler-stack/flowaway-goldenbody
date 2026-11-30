@@ -19,24 +19,72 @@ function getUsernameFromUserRoot(userRoot) {
   return path.basename(userDir);
 }
 
-async function getDirectorySizeBytes(dirPath) {
-  if (!dirPath || !fs.existsSync(dirPath)) return 0;
+async function getDirectorySizeBytes(root) {
+  if (!root) return 0;
 
-  let total = MIN_ENTRY_SIZE_BYTES;
-  const entries = await fsp.readdir(dirPath, { withFileTypes: true });
-  for (const entry of entries) {
-    const fullPath = path.join(dirPath, entry.name);
-    try {
-      const stat = await fsp.stat(fullPath);
-      if (stat.isDirectory()) {
-        total += await getDirectorySizeBytes(fullPath);
-      } else {
-        total += getEntryDiskSizeBytes(stat.size);
+  const MAX_CONCURRENT_DIRS = 4;
+  const MAX_ENTRIES_PER_BATCH = 32;
+
+  let total = 0;
+
+  const queue = [root];
+  let index = 0;
+
+  async function processDirectory(dir) {
+    total += MIN_ENTRY_SIZE_BYTES;
+
+    const entries = await fsp.readdir(dir, {
+      withFileTypes: true,
+    });
+
+    const directories = [];
+
+    for (let i = 0; i < entries.length; i += MAX_ENTRIES_PER_BATCH) {
+      const batch = entries.slice(i, i + MAX_ENTRIES_PER_BATCH);
+
+      const results = await Promise.all(
+        batch.map(async (entry) => {
+          const fullPath = path.join(dir, entry.name);
+
+          if (entry.isDirectory()) {
+            return fullPath;
+          }
+
+          if (!entry.isFile()) {
+            return null;
+          }
+
+          const stat = await fsp.stat(fullPath);
+
+          total += getEntryDiskSizeBytes(stat.size);
+
+          return null;
+        })
+      );
+
+      for (const result of results) {
+        if (result !== null) {
+          directories.push(result);
+        }
       }
-    } catch (e) {
-      // ignore files that disappear mid-scan
+    }
+
+    return directories;
+  }
+
+  while (index < queue.length) {
+    const batch = queue.slice(index, index + MAX_CONCURRENT_DIRS);
+    index += batch.length;
+
+    const discovered = await Promise.all(
+      batch.map(processDirectory)
+    );
+
+    for (const directories of discovered) {
+      queue.push(...directories);
     }
   }
+
   return total;
 }
 

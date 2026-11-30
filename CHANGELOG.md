@@ -347,3 +347,12 @@
 - fixed getDirRealSizeBytes() in fetchfiles.js
 - fixed app installer failing to stage large zip files
 - fixed readfile streaming for workers and iframes
+
+# V 2.8.2
+- removed fetchfiles queue because it is causing problems
+- added download file feature for file explorer
+- added (__goldenbodyAPI/api).getSystemVersion() for apps/terminal workers to get current system version
+- added api.getAvailableAppsToLaunch() for terminal workers
+- moved main FlowAway GoldenBody server into another folder
+- added general rate limiting for the server itself
+- removed config.js from gitignore

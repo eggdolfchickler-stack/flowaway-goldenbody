@@ -353,7 +353,7 @@ window.protectedGlobals.WriteFile = async function (
   const normalizedPath = window.protectedGlobals.normalizeFsPath(relPath);
   const opt = { ...options };
   if (!opt.retrytimeout) {
-    opt.retrytimeout = 15000; // default 15 seconds
+    opt.retrytimeout = 3 * 60 * 1000; // default 3 minutes
   }
 
   function utf8ToBase64(str) {
@@ -418,11 +418,13 @@ window.protectedGlobals.WriteFile = async function (
       const controller = new AbortController();
 
       const timeout = setTimeout(
-        () => controller.abort(),
+        () => {
+          controller.abort();
+          opt.retrytimeout = Math.min(opt.retrytimeout * 2, 600000); // Exponential backoff for timeout, max 10 minutes
+        },
         opt.retrytimeout
       );
 
-      opt.retrytimeout = Math.min(opt.retrytimeout * 2, 30000); // Exponential backoff for timeout, max 30 seconds
       try {
         response = await fetch(window.protectedGlobals.SERVER, {
           method: "POST",
