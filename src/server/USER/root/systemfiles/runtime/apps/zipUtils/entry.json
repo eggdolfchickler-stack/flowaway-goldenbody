@@ -6,6 +6,7 @@
   "pngEnabled": true,
   "requestAdminPerm": false,
   "openfileCapability": [".zip"],
+  "hiddenDragstrip": true,
   "enableDebugging": false,
   "headless": false,
   "commands": [

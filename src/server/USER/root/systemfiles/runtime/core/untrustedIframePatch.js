@@ -934,6 +934,15 @@ window.__goldenbodyAPI = {
         });
     },
 
+    getRuntimeOrigin: async () => {
+        let requestId = createRequestId();
+        window.parent.postMessage({getRuntimeOrigin: true, requestId}, '*');
+        return new Promise((resolve, reject) => {
+            const handleMessage = createRequestMessageHandler(requestId, resolve, reject);
+            window.addEventListener('message', handleMessage);
+        });
+    },
+
     Observer: class {
         constructor(callback, type) {
             this.callback = callback;

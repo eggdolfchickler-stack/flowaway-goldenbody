@@ -1529,6 +1529,8 @@
             iframe.contentWindow.postMessage({ requestId: e.data.requestId, theme: window.protectedGlobals.data.dark ? "dark" : "light" }, "*");
           } else if (e.data.getAvailableAppsToLaunch) {
             iframe.contentWindow.postMessage({ requestId: e.data.requestId, result: JSON.parse(JSON.stringify(window.protectedGlobals.apps)) }, "*");
+          } else if (e.data.getRuntimeOrigin) {
+            iframe.contentWindow.postMessage({ requestId: e.data.requestId, result: window.protectedGlobals.goldenbodywebsite }, "*");
           }
         });
         instance.iframe = iframe;
@@ -1663,6 +1665,7 @@
     let pkg = {
       folderName: folderName,
       hiddenDragstrip: !!entryObj.hiddenDragstrip,
+      version: entryObj.version || "unversioned",
       hiddenTitlebar: !!entryObj.hiddenTitlebar,
       startupPos,
       enableDebugging: !!entryObj.enableDebugging,

@@ -30,7 +30,7 @@
 
   function getDesktopBounds() {
     const taskbarHeight = Number(window.protectedGlobals.currentTaskbarHeight || window.protectedGlobals.taskbar?.offsetHeight || 60);
-    const taskbarOnTop = !!(window.protectedGlobals.data && window.protectedGlobals.data.taskbarOnTop);
+    const taskbarOnTop = window.protectedGlobals.data.taskbarOnTop;
 
     return {
       taskbarHeight,
@@ -1338,19 +1338,7 @@
     }
   });
 
-  if (document.readyState === "loading") {
-    document.addEventListener(
-      "DOMContentLoaded",
-      async () => {
-        await loadDesktopShortcuts();
-        renderDesktopShortcuts();
-        window.protectedGlobals.removeLoadOverlay();
-      },
-      { once: true },
-    );
-  } else {
-    await loadDesktopShortcuts();
-    renderDesktopShortcuts();
-    window.protectedGlobals.removeLoadOverlay();
-  }
+  await loadDesktopShortcuts();
+  renderDesktopShortcuts();
+  window.protectedGlobals.removeLoadOverlay();
 })();

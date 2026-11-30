@@ -1702,7 +1702,7 @@ async function preloadFile() {
   async function doSave(auto = true) {
     try {
       // show transient saved state locally
-      saveBtn.textContent = auto ? "Autosaved" : "Saved";
+      saveBtn.textContent = "Saving...";
       setTimeout(() => (saveBtn.textContent = "Save"), 1200);
       const dirPath = path;
 

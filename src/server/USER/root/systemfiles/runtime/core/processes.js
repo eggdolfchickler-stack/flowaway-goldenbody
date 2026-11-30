@@ -54,26 +54,11 @@
           return nativeTerminate.apply(this, arguments);
         }
         worker.__TerminationGuard = true;
-        try {
-          if (window.protectedGlobals && typeof window.protectedGlobals.onWorkerTerminate === 'function') {
-            window.protectedGlobals.onWorkerTerminate(worker, arguments);
-          }
-        } catch (err) {}
         const result = nativeTerminate.apply(this, arguments);
         worker.__TerminationGuard = false;
         return result;
       };
     }
-
-    worker.addEventListener('message', function (event) {
-      if (!event || !event.data || event.data.type !== '___worker_event__') return;
-      try {
-        if (window.protectedGlobals && typeof window.protectedGlobals.onWorkerEvent === 'function') {
-          window.protectedGlobals.onWorkerEvent(worker, event.data);
-        }
-      } catch (err) {}
-    });
-
     return worker;
   };
 
@@ -398,7 +383,7 @@
 
     runtime.processes = filterPidFromProcessList(runtime.processes, pid);
 
-    if (window.protectedGlobals && Array.isArray(window.protectedGlobals.__processes)) {
+    if (Array.isArray(window.protectedGlobals.__processes)) {
       window.protectedGlobals.__processes = filterPidFromProcessList(window.protectedGlobals.__processes, pid);
     } else {
       window.protectedGlobals.__processes = runtime.processes.slice();
@@ -1098,7 +1083,7 @@
       var opts = processObject.options && typeof processObject.options === 'object' ? processObject.options : {};
       var sourceVal = String(getFirstDefinedValue(processObject.source, opts.source, window.protectedGlobals.atTop + " (Inferred)", "") || "");
       // Infer appId from explicit appId or fallback to atTop/global
-      var appIdVal = String(getFirstDefinedValue(processObject.appId, window && window.protectedGlobals && window.protectedGlobals.atTop + " (Inferred)", "global"));
+      var appIdVal = String(getFirstDefinedValue(processObject.appId, window.protectedGlobals.atTop + " (Inferred)", "global"));
       var urlVal = String(getFirstDefinedValue(opts.scriptURL, opts.url, sourceVal, "") || "");
 
       flat.push({

@@ -407,6 +407,7 @@ window.packageInstaller = function (path = undefined, posX = 50, posY = 50) {
     posY = pos.y;
   }
   let root = window.protectedGlobals.apptools.createRoot('App Installer', posX, posY);
+  root.style.overflow = 'auto';
   let topbar = window.protectedGlobals.apptools.createTitlebar(root);
   let instance = window.protectedGlobals.apptools.api.createAppInstance({
     rootElement: root,
@@ -1138,7 +1139,7 @@ window.packageInstaller = function (path = undefined, posX = 50, posY = 50) {
 
   // Initialize UI
   const container = document.createElement('div');
-  container.style.cssText = 'padding: 20px; font-family: Arial, sans-serif; min-width: 420px; height: 100%; box-sizing: border-box; overflow: hidden;';
+  container.style.cssText = 'padding: 20px; font-family: Arial, sans-serif; min-width: 420px; height: calc(100% - 28px); box-sizing: border-box; overflow-y: auto; overflow-x: hidden;';
   root.appendChild(container);
   applySystemTheme(container);
 

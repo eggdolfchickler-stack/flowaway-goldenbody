@@ -129,6 +129,7 @@ document.body.innerHTML = `&lt;main style="padding: 16px"&gt;
         <li><code>iconFile</code> — (Potentially required) icon path relative to the app folder; required unless <code>headless</code> is true.</li>
         <li><code>pngEnabled</code> — (Potentially required) render <code>iconFile</code> as a PNG. The icon can instead be text if this is set to false.</li>
         <li><code>requestAdminPerm</code> — (Required) true for direct runtime access, false for a normal app. The js API key must be inside this app folder otherwise the app will not be able to be parsed.</li>
+        <li><code>version</code> — (Optional) app version string. Defaults to <code>"unversioned"</code> when omitted.</li>
         <li><code>openfileCapability</code> — (Optional) extensions or patterns that File Explorer uses for “Open with,” for example <code>[".txt", ".md"]</code>; <code>"*"</code> means all files.</li>
         <li><code>enableDebugging</code> — (Optional) enables devtools inside the app, useful when your device does not support native devtools.</li>
         <li><code>headless</code> — (Optional) hide the app from the start menu, taskbar, and Alt+Tab menu. It does not remove the app window, instead you need to put { minimize: true } in the startupPos if you want to hide the window. (see below)</li>
@@ -142,6 +143,7 @@ document.body.innerHTML = `&lt;main style="padding: 16px"&gt;
 <pre><code>{
   "id": "notesApp",
   "label": "Notes",
+  "version": "1.0.0",
   "jsFile": "script.js",
   "iconFile": "icon.txt",
   "pngEnabled": false,
@@ -270,7 +272,7 @@ window.myAdminAppLauncher = function (posX = 50, posY = 50) {
 
       <h3>Complete normal-app FS API</h3>
       <ul>
-        <li><code>readFile(pathOrHandle, options)</code> — read text, ArrayBuffer, stream, or direct content.</li>
+        <li><code>readFile(pathOrHandle, options)</code> — read text, ArrayBuffer, or stream.</li>
         <li><code>writeFile(pathOrHandle, content, options)</code> — replace or append file content.</li>
         <li><code>readFolder(pathOrHandle, options)</code> — list a directory.</li>
         <li><code>writeFolder(pathOrHandle, options)</code> — create a directory.</li>
@@ -427,7 +429,14 @@ window.__goldenbodyAPI.setTheme('light');</code></pre>
       <h3>Launch another app</h3>
 <pre><code>const apps = await window.__goldenbodyAPI.getAvailableAppsToLaunch();
 await window.__goldenbodyAPI.launchApp('notesApp', [{ view: 'edit' }]);</code></pre>
-      <p><code>getAvailableAppsToLaunch()</code> resolves to the runtime app package list. <code>launchApp(appId, args)</code> validates the app id and requires <code>launchApp</code> permission; denial rejects with <code>Permission denied</code>, and launch/runtime errors reject with an error message.</p>
+      <p><code>getAvailableAppsToLaunch()</code> resolves to the runtime app package list. Each package entry includes a <code>version</code> field; omitted manifest versions resolve to <code>"unversioned"</code>. <code>launchApp(appId, args)</code> validates the app id and requires <code>launchApp</code> permission; denial rejects with <code>Permission denied</code>, and launch/runtime errors reject with an error message.</p>
+
+      <h4>Get the runtime origin</h4>
+<pre><code>const runtimeOrigin = await window.__goldenbodyAPI.getRuntimeOrigin();</code></pre>
+      <p><code>getRuntimeOrigin()</code> resolves to the runtime website origin, including its trailing origin prefix when present.</p>
+       <h4>Get the system version</h4>
+<pre><code>const systemVersion = await window.__goldenbodyAPI.getSystemVersion();</code></pre>
+      <p><code>getSystemVersion()</code> resolves to the runtime system version.</p>
     </section>
 
     <section class="devdocs-page" id="dev-page-workers">
@@ -446,7 +455,7 @@ await window.__goldenbodyAPI.launchApp('notesApp', [{ view: 'edit' }]);</code></
       <p>Terminal-worker FS methods accept path strings. Relative paths resolve from the worker's app folder. Except for <code>/systemfiles</code>, which they can only check existence or list entries, terminal workers can access files and folders throughout the virtual filesystem. Reads and mutations under <code>/systemfiles</code> are blocked; only directory listing and existence checks are available there.</p>
       <ul>
         <li><code>api.cwd()</code> — returns the terminal worker's current working directory.</li>
-        <li><code>api.readFile(path, options)</code> — reads text, buffer, stream, or direct content from a path.</li>
+        <li><code>api.readFile(path, options)</code> — reads text, buffer, or stream from a path.</li>
         <li><code>api.writeFile(path, content, options)</code> — writes file content.</li>
         <li><code>api.readFolder(path, options)</code> — lists a directory.</li>
         <li><code>api.writeFolder(path)</code> — creates a directory.</li>
@@ -464,6 +473,9 @@ await window.__goldenbodyAPI.launchApp('notesApp', [{ view: 'edit' }]);</code></
         <li><code>api.closeWatch(watchId)</code> — closes one watcher; it may also close through the watch object's <code>close()</code> method.</li>
         <li><code>api.clearAllWatchers()</code> — closes every watcher owned by the terminal worker.</li>
         <li><code>api.setAskUserBeforeClose(value)</code> — enables or disables confirmation before the terminal instance closes.</li>
+        <li><code>api.getAvailableAppsToLaunch()</code> — resolves to the runtime app package list; each entry has its entry.json fields</li>
+        <li><code>api.getRuntimeOrigin()</code> — resolves to the runtime website origin.</li>
+        <li><code>api.getSystemVersion()</code> — resolves to the runtime system version.</li>
         <li><code>api.writeline(text, font, color, size)</code> — creates a live terminal output line. Its returned handle supports <code>update()</code> and <code>rewriteLine()</code>.</li>
         <li><code>api.prompt(message, options)</code> — opens an interactive terminal prompt and resolves to the entered text.</li>
         <li><code>api.getStartArgs()</code> — returns the worker's launch arguments object. <code>self.args</code> provides the same parsed arguments.</li>

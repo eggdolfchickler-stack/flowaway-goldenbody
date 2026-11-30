@@ -30,17 +30,6 @@ module.exports = function setupRoutes(proxyServer, sessionStore, logger) {
     proxyServer.GET('/needpassword', (req, res) => {
         res.end(config.password ? 'true' : 'false');
     });
-    proxyServer.GET('/newsession', (req, res) => {
-        if (isNotAuthorized(req, res)) return;
-
-        const id = generateId();
-        const session = new RammerheadSession();
-        session.data.restrictIP = config.getIP(req);
-
-        // workaround for saving the modified session to disk
-        sessionStore.addSerializedSession(id, session.serializeSession());
-        res.end(id);
-    });
     proxyServer.GET('/editsession', (req, res) => {
         if (isNotAuthorized(req, res)) return;
 
