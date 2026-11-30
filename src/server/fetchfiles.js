@@ -3,6 +3,7 @@ const path = require("path");
 const fsp = require("fs/promises");
 const { withUserLock, writeFileWithQuota, createDirectoryWithQuota, deletePathWithQuota, copyPathWithQuota } = require("./quotaFs");
 const crypto = require("crypto");
+const { populateCache } = require('./storageQuota');
 
 function getUserShard(username) {
   return crypto
@@ -14,6 +15,38 @@ function getUserShard(username) {
 
 const MAX_BODY = 50 * 1024 * 1024;
 const MIN_ENTRY_SIZE_BYTES = 4 * 1024;
+const FS_ERROR_CODES = {
+  INVALID_REQUEST: "FS_INVALID_REQUEST",
+  UNAUTHORIZED: "FS_UNAUTHORIZED",
+  PERMISSION_DENIED: "FS_PERMISSION_DENIED",
+  NOT_FOUND: "FS_NOT_FOUND",
+  ALREADY_EXISTS: "FS_ALREADY_EXISTS",
+  INVALID_PATH: "FS_INVALID_PATH",
+  INVALID_OPERATION: "FS_INVALID_OPERATION",
+  QUOTA_EXCEEDED: "FS_QUOTA_EXCEEDED",
+  TOO_MANY_REQUESTS: "FS_TOO_MANY_REQUESTS",
+  MOVE_FAILED: "FS_MOVE_FAILED",
+  UNKNOWN: "FS_UNKNOWN_ERROR",
+  REQUEST_TOO_LARGE: "FS_REQUEST_TOO_LARGE",
+};
+
+function getFsErrorCode(err) {
+  switch (err?.code) {
+    case "EACCES": return FS_ERROR_CODES.PERMISSION_DENIED;
+    case "ENOENT": return FS_ERROR_CODES.NOT_FOUND;
+    case "EEXIST": return FS_ERROR_CODES.ALREADY_EXISTS;
+    case "ENOTDIR": return FS_ERROR_CODES.INVALID_PATH;
+    case "EINVAL": return FS_ERROR_CODES.INVALID_OPERATION;
+    case "QUOTA_EXCEEDED": return FS_ERROR_CODES.QUOTA_EXCEEDED;
+    case "TOO_MANY_PENDING": return FS_ERROR_CODES.TOO_MANY_REQUESTS;
+    case "INVALID_USERNAME": return FS_ERROR_CODES.INVALID_REQUEST;
+    default: return FS_ERROR_CODES.UNKNOWN;
+  }
+}
+
+function jsonError(error, errorCode, extra = {}) {
+  return { error, errorCode, ...extra };
+}
 
 function getEntryDiskSizeBytes(size) {
   const numeric = Number(size);
@@ -58,6 +91,9 @@ function sendSafeError(res, err, fallbackStatus = 500) {
   } else if (err?.code === "QUOTA_EXCEEDED") {
     status = 413;
     message = "Storage Exceeded";
+  } else if (err?.code === "TOO_MANY_PENDING") {
+    status = 429;
+    message = "Too many pending operations";
   }
 
   console.error("Filesystem operation failed:", err);
@@ -68,6 +104,7 @@ function sendSafeError(res, err, fallbackStatus = 500) {
 
   res.end(JSON.stringify({
     error: message,
+    errorCode: getFsErrorCode(err),
   }));
 }
 
@@ -83,7 +120,7 @@ function validatePath(value) {
   return raw;
 }
 
-const limit = createLimiter(32);
+const limit = createLimiter(64, 5000);
 function safeResolve(root, userPath = "") {
   const resolvedRoot = path.resolve(root);
   const raw = validatePath(userPath);
@@ -91,7 +128,9 @@ function safeResolve(root, userPath = "") {
   const resolved = relative ? path.resolve(resolvedRoot, relative) : resolvedRoot;
 
   if (resolved !== resolvedRoot && !resolved.startsWith(resolvedRoot + path.sep)) {
-    throw new Error("Invalid path");
+    const err = new Error("Invalid path");
+    err.code = "ENOTDIR";
+    throw err;
   }
 
   return resolved;
@@ -103,7 +142,9 @@ function createLimiter(maxConcurrent = 64, maxQueue = 2000) {
   return async (fn) => {
     if (active >= maxConcurrent) {
       if (queue.length >= maxQueue) {
-        throw new Error("Too many pending operations");
+        const err = new Error("Too many pending operations");
+        err.code = "TOO_MANY_PENDING";
+        throw err;
       }
       await new Promise((resolve) => queue.push(resolve));
     }
@@ -350,7 +391,9 @@ function getUserDirectory(username) {
   const safeUsername = String(username || "");
 
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(safeUsername)) {
-    throw new Error("Invalid username");
+    const err = new Error("Invalid username");
+    err.code = "INVALID_USERNAME";
+    throw err;
   }
 
   const shard = getUserShard(safeUsername);
@@ -420,32 +463,6 @@ function getPermissionForRelativePath(relPath, permissionEntries) {
 // Helpers
 // ─────────────────────────────
 
-function getRawBody(req) {
-  const { PassThrough } = require("stream");
-  const limited = new PassThrough();
-  let total = 0;
-
-  req.on("data", (chunk) => {
-    total += chunk.length;
-    if (total > MAX_BODY) {
-      req.destroy();
-      limited.destroy(new Error("Request body too large"));
-      return;
-    }
-    limited.write(chunk);
-  });
-
-  req.on("end", () => {
-    limited.end();
-  });
-
-  req.on("aborted", () => {
-    limited.destroy(new Error("Request aborted by client"));
-  });
-
-  return limited;
-}
-
 async function handleRawFileUpload(req, res) {
   function base64ToUtf8(base64Str) {
     return Buffer.from(base64Str, "base64").toString("utf8");
@@ -457,12 +474,12 @@ async function handleRawFileUpload(req, res) {
 
   if (!username || !relPath) {
     res.writeHead(400);
-    return res.end(JSON.stringify({ error: "Missing username or file path" }));
+    return res.end(JSON.stringify(jsonError("Missing username or file path", FS_ERROR_CODES.INVALID_REQUEST)));
   }
 
   if (!(await authenticateUser(username, authHeader))) {
     res.writeHead(401);
-    return res.end(JSON.stringify({ error: "unauthorized" }));
+    return res.end(JSON.stringify(jsonError("unauthorized", FS_ERROR_CODES.UNAUTHORIZED)));
   }
 
   const normalizedPath = removeUnwantedStuffInPath(relPath);
@@ -484,6 +501,7 @@ async function handleRawFileUpload(req, res) {
     res.writeHead(403);
     return res.end(JSON.stringify({
       error: "write permission denied",
+      errorCode: FS_ERROR_CODES.PERMISSION_DENIED,
       path: normalizedPath,
     }));
   }
@@ -491,13 +509,14 @@ async function handleRawFileUpload(req, res) {
   const replace = String(headers["x-file-replace"] || "true") !== "false";
   const filePath = safeResolve(userRoot, normalizedPath);
   
-  const rawBody = getRawBody(req);
-
-  return withUserLock(username, async () => {
-    await writeFileWithQuota(username, userRoot, filePath, rawBody, replace);
-    res.writeHead(200, { "Content-Type": "application/json" });
-    return res.end(JSON.stringify({ success: true }));
-  });
+  if (req.aborted || res.destroyed) {
+    return;
+  }
+  const rawBody = req;
+  await withUserLock(username, () => createDirectoryWithQuota(username, userRoot, path.dirname(filePath)));
+  await writeFileWithQuota(username, userRoot, filePath, rawBody, replace);
+  res.writeHead(200, { "Content-Type": "application/json" });
+  return res.end(JSON.stringify({ success: true }));
 }
 
 // ─────────────────────────────
@@ -526,21 +545,27 @@ async function handleFetchfiles(req, res) {
   }
 
   if (req.method !== "POST") {
-    res.writeHead(405);
-    return res.end();
+    res.writeHead(405, { "Content-Type": "application/json" });
+    return res.end(JSON.stringify(jsonError("Method not allowed", FS_ERROR_CODES.INVALID_REQUEST)));
   }
 
   let chunks = [];
   let total = 0;
+  let requestTooLarge = false;
   req.on("data", (chunk) => { 
     total += chunk.length;
     if (total > 1e6) {
-      req.destroy();
+      requestTooLarge = true;
+      chunks = [];
       return;
     }
-    chunks.push(chunk);
+    if (!requestTooLarge) chunks.push(chunk);
   });
   req.on("end", async () => {
+    if (requestTooLarge) {
+      res.writeHead(413, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify(jsonError("Request body too large", FS_ERROR_CODES.REQUEST_TOO_LARGE)));
+    }
     const body = Buffer.concat(chunks).toString("utf8");
     let data;
 
@@ -548,25 +573,25 @@ async function handleFetchfiles(req, res) {
       data = JSON.parse(body);
     } catch {
       res.writeHead(400);
-      return res.end(JSON.stringify({ error: "Invalid JSON" }));
+      return res.end(JSON.stringify(jsonError("Invalid JSON", FS_ERROR_CODES.INVALID_REQUEST)));
     }
 
     if (!data || typeof data !== "object") {
       res.writeHead(400);
-      return res.end(JSON.stringify({ error: "Invalid request body" }));
+      return res.end(JSON.stringify(jsonError("Invalid request body", FS_ERROR_CODES.INVALID_REQUEST)));
     }
 
     const username = typeof data.username === "string" ? data.username : "";
     if (!username) {
       res.writeHead(400);
-      return res.end(JSON.stringify({ error: "Missing username" }));
+      return res.end(JSON.stringify(jsonError("Missing username", FS_ERROR_CODES.INVALID_REQUEST)));
     }
 
     // Authenticate all POST actions using the bearer session token.
     const authHeader = (req.headers && (req.headers.authorization || req.headers.Authorization)) || "";
     if (!(await authenticateUser(username, authHeader))) {
       res.writeHead(401);
-      return res.end(JSON.stringify({ error: "unauthorized" }));
+      return res.end(JSON.stringify(jsonError("unauthorized", FS_ERROR_CODES.UNAUTHORIZED)));
     }
 
     const userDir = getUserDirectory(username);
@@ -587,6 +612,12 @@ async function handleFetchfiles(req, res) {
     await fsp.mkdir(userRoot, { recursive: true });
 
     try {
+      try {
+        const userDir = getUserDirectory(username);
+        const userRoot = safeResolve(userDir, 'root');
+        // populate the user's usage cache
+        await populateCache(username, userRoot);
+      } catch {}
       if (data.initFE) {
         const tree = await buildUserFileTree(userRoot);
         return res.end(JSON.stringify({ tree }));
@@ -597,7 +628,7 @@ async function handleFetchfiles(req, res) {
 
         const permission = getPermissionForRelativePath(normalizedRequestPath, userPathPermissions);
 
-        if (!permission.read) return jsonResponse({ error: "read permission denied", path: `${normalizedRequestPath}` }, 403);
+        if (!permission.read) return jsonResponse(jsonError("read permission denied", FS_ERROR_CODES.PERMISSION_DENIED, { path: normalizedRequestPath }), 403);
 
         const fullPath = safeResolve(userRoot, normalizedRequestPath);
 
@@ -605,7 +636,7 @@ async function handleFetchfiles(req, res) {
         try {
           stat = await fsp.stat(fullPath);
         } catch (e) {
-          if (e?.code === "ENOENT") return jsonResponse({ missing: true, code: "ENOENT", kind: "missing", requestFileName: data.requestFileName }, 404);
+          if (e?.code === "ENOENT") return jsonResponse(jsonError("File or folder not found", FS_ERROR_CODES.NOT_FOUND, { missing: true, kind: "missing", requestFileName: data.requestFileName }), 404);
           throw e;
         }
 
@@ -622,7 +653,7 @@ async function handleFetchfiles(req, res) {
         }
 
         if (!stat.isFile()) {
-          return jsonResponse({ error: "Unsupported path type" }, 400);
+          return jsonResponse(jsonError("Unsupported path type", FS_ERROR_CODES.INVALID_OPERATION), 400);
         }
 
         res.setHeader("Content-Type", "application/octet-stream");
@@ -649,25 +680,17 @@ async function handleFetchfiles(req, res) {
           stat = await fsp.stat(fullPath);
         } catch (e) {
           if (e?.code === "ENOENT") {
-            return res.end(
-              JSON.stringify({
-                missing: true,
-                code: "ENOENT",
-                kind: "missing",
-                requestFolderName: data.requestFolderName,
-              }),
-            );
+            return jsonResponse(jsonError("File or folder not found", FS_ERROR_CODES.NOT_FOUND, {
+              missing: true,
+              kind: "missing",
+              requestFolderName: data.requestFolderName,
+            }), 404);
           }
           throw e;
         }
 
         if (!stat.isDirectory()) {
-          return res.end(
-            JSON.stringify({
-              error: "Not a directory",
-              path: `${relForPerm}`,
-            }),
-          );
+          return jsonResponse(jsonError("Not a directory", FS_ERROR_CODES.INVALID_PATH, { path: relForPerm }), 400);
         }
 
         const dirents = await fsp.readdir(fullPath, { withFileTypes: true });
@@ -734,6 +757,16 @@ async function handleFetchfiles(req, res) {
         const moveMode = Boolean(options && options.move);
         // result object used to return information back to the caller
         const result = {};
+
+        const getDirectionErrorCode = (message) => {
+          const text = String(message || "");
+          if (/permission denied/i.test(text)) return FS_ERROR_CODES.PERMISSION_DENIED;
+          if (/does not exist|not exist/i.test(text)) return FS_ERROR_CODES.NOT_FOUND;
+          if (/already exists|a file exists/i.test(text)) return FS_ERROR_CODES.ALREADY_EXISTS;
+          if (/move failed/i.test(text)) return FS_ERROR_CODES.MOVE_FAILED;
+          if (/invalid .*name|invalid clipboard|invalid path/i.test(text)) return FS_ERROR_CODES.INVALID_PATH;
+          return FS_ERROR_CODES.INVALID_OPERATION;
+        };
 
         const normalizePathInput = (p = "") => {
           if (!p) return "";
@@ -1066,6 +1099,7 @@ async function handleFetchfiles(req, res) {
         }     
         result.success = success;
         result.error = error;
+        if (error) result.errorCode = getDirectionErrorCode(error);
         return result;
       }
 
@@ -1075,6 +1109,7 @@ async function handleFetchfiles(req, res) {
         const safePayload = {
           success: result.success,
           error: result.error || (result.success === false ? "Operation Failed" : undefined),
+          errorCode: result.errorCode || (result.success === false ? FS_ERROR_CODES.INVALID_OPERATION : undefined),
           result: {
             ...(result.checkFolder ? { checkFolder: result.checkFolder } : {}),
             ...(result.checkFile ? { checkFile: result.checkFile } : {}),
@@ -1085,7 +1120,7 @@ async function handleFetchfiles(req, res) {
       }
 
       res.writeHead(400);
-      res.end(JSON.stringify({ error: "Unknown action" }));
+      res.end(JSON.stringify(jsonError("Unknown action", FS_ERROR_CODES.INVALID_REQUEST)));
       } catch (err) {
         sendSafeError(res, err);
       }

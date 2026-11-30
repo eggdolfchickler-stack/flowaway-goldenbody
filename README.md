@@ -32,7 +32,7 @@ npm run build
 - Run server:
 
 ```bash
-node src/server.js
+node rhsrc/server.js
 ```
 
 - you can also run with: 

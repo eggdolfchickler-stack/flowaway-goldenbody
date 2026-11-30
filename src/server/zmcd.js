@@ -1,4 +1,5 @@
 const fs = require('fs');
+const fsp = require('fs/promises');
 const path = require('path');
 const crypto = require('crypto');
 const { defaultSystemPathPermissions, setupUserFilesystem } = require('./userFilesystemSetup');
@@ -30,8 +31,28 @@ async function readJsonSafe(filePath, fallback) {
 }
 
 async function writeJsonPretty(filePath, value) {
-  await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
-  await fs.promises.writeFile(filePath, JSON.stringify(value, null, 2));
+  await fs.promises.mkdir(path.dirname(filePath), {
+    recursive: true
+  });
+
+  const tempPath = `${filePath}.${crypto.randomUUID()}.tmp`;
+  const json = JSON.stringify(value, null, 2);
+
+  try {
+    const handle = await fsp.open(tempPath, 'wx');
+
+    try {
+      await handle.writeFile(json, 'utf8');
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+
+    await fsp.rename(tempPath, filePath);
+  } catch (err) {
+    await fsp.rm(tempPath, { force: true }).catch(() => {});
+    throw err;
+  }
 }
 
 function getUserPaths(username) {
@@ -313,21 +334,17 @@ function handleZMCd(req, res) {
         const authRecord = sanitizeAuthRecord(null, userPaths.username, password);
         const token = issueToken(authRecord);
         await writeAuthRecord(userPaths, authRecord);
-        try {
-          await setupUserFilesystem(userPaths);
-        } catch (e) {
-          console.error('setupUserFilesystem failed', e && e.message ? e.message : String(e));
-        }
+        await setupUserFilesystem(userPaths);
         responseContent = buildLoginResponse(authRecord, token);
       }
       else if (data.needNewAcc === false) {
         const authResult = await readAuthRecord(userPaths);
         if (!authResult) {
-          responseContent = { error: 'invalid username or password' };
+          responseContent = { error: 'incorrect username or password' };
         } else {
           const authRecord = authResult.auth;
           if (authRecord.username !== data.username || !isAuthorized(authRecord, data, authHeader)) {
-            responseContent = { error: 'invalid username or password' };
+            responseContent = { error: 'incorrect username or password' };
           } else {
             const token = issueToken(authRecord);
             await writeAuthRecord(userPaths, authRecord);
@@ -452,6 +469,7 @@ function handleZMCd(req, res) {
           if (await pathExists(targetDir)) {
             await fs.promises.rm(targetDir, { recursive: true, force: true });
           }
+          delete globalThis.userData[data.username];
           return res.end(JSON.stringify({ success: true }));
         } catch (e) {
           return sendJson(res, 500, { error: 'failed to remove account directory', details: String(e) });

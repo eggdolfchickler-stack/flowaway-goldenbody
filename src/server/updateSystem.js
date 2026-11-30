@@ -150,7 +150,7 @@ async function syncTemplateAppTree(srcDir, dstDir, forceUpdate = false) {
 
   for (const entry of entries) {
     const ext = path.extname(entry.name).toLowerCase();
-    if (entry.name.toLowerCase() === 'jskey.txt' || (ext !== '.js' && ext !== '.css' && ext !== '.html')) continue;
+    if (entry.name.toLowerCase() === 'jskey.txt' || (ext !== '.js' && ext !== '.css' && ext !== '.html' && !forceUpdate)) continue;
 
     const srcPath = path.join(srcDir, entry.name);
     const dstPath = path.join(dstDir, entry.name);

@@ -2,8 +2,7 @@
 
 window.protectedGlobals.activeWebSockets = window.protectedGlobals.activeWebSockets || new Set();
 window.protectedGlobals.serverErrorMsg = {
-  400: "Bad request: the request was malformed or missing required parameters",
-  413: "Storage Exceeded: free up space",
+  413: "Storage Exceeded: free up space, if you think this is a mistake, use recalculate storage in file explorer",
   403: "Access denied: if you think this is a mistake, use perm readwrite in terminal to grant access",
   500: "Invalid Operation: usually because illegal processing of a file or folder, or a server-side error",
 };
@@ -109,6 +108,7 @@ window.protectedGlobals.WriteFolder = async function (relPath, options = {}) {
   const directions = [{ path: normalizedPath, addFolder: true }, { end: true }];
   const payload = { saveSnapshot: true, directions };
   const res = await window.protectedGlobals.filePost(payload);
+  if (res.error) return { code: res.status, error: res.error, errorCode: res.errorCode }
   return res;
 };
 window.protectedGlobals.FolderExists = async function (relPath) {
@@ -119,6 +119,7 @@ window.protectedGlobals.FolderExists = async function (relPath) {
     saveSnapshot: true,
     directions: [{ checkFolder: true, path: requestPath }],
   });
+  if (res.error) return { code: res.status, error: res.error, errorCode: res.errorCode };
   return Boolean(res.result.checkFolder.exists);
 };
 window.protectedGlobals.FileExists = async function (relPath) {
@@ -129,6 +130,7 @@ window.protectedGlobals.FileExists = async function (relPath) {
     saveSnapshot: true,
     directions: [{ checkFile: true, path: requestPath }],
   });
+  if (res.error) return { code: res.status, error: res.error, errorCode: res.errorCode };
   return Boolean(res.result.checkFile.exists);
 };
 window.protectedGlobals.ReadFile = async function (
@@ -142,7 +144,10 @@ window.protectedGlobals.ReadFile = async function (
   const isStream = !!options.stream;
   const modes = [isBuffer, isText, isStream].filter(Boolean).length;
   if (modes !== 1) {
-    return { error: "Exactly one of options.text, options.buffer, or options.stream must be true" };
+    return {
+      error: "Exactly one of options.text, options.buffer, or options.stream must be true",
+      errorCode: "FS_INVALID_OPERATION",
+    };
   }
 
   const headers = {
@@ -175,7 +180,7 @@ window.protectedGlobals.ReadFile = async function (
       });
 
       clearTimeout(timeout);
-      if (!response) return { error: "No response from server" };
+      if (!response) return { error: "No response from server", errorCode: "FS_REQUEST_FAILED" };
       const retryable = response.status === 429 || (response.status >= 500 && response.status <= 599);
       if (!retryable || attempt === MAX_RETRIES) break;
 
@@ -184,7 +189,7 @@ window.protectedGlobals.ReadFile = async function (
       clearTimeout(timeout);
 
       if (attempt === MAX_RETRIES) {
-        return { error: "Request failed after multiple attempts: " + String(err) };
+        return { error: "Request failed after multiple attempts: " + String(err), errorCode: "FS_REQUEST_FAILED" };
       }
 
       await new Promise((resolve) => setTimeout(resolve, Math.min(1000 * (2 ** (attempt - 1)), 8000)));
@@ -198,7 +203,7 @@ window.protectedGlobals.ReadFile = async function (
   if (response.status === 401) {
     const refilled = await window.protectedGlobals.showSessionExpiredDialog().catch(() => false);
     if (refilled) return await window.protectedGlobals.ReadFile(normalizedPath, options);
-    return { error: "unauthorized" };
+    return { error: "unauthorized", errorCode: "FS_UNAUTHORIZED", status: response.status };
   }
 
   const contentType = (
@@ -208,13 +213,23 @@ window.protectedGlobals.ReadFile = async function (
   if (contentType.includes("application/json")) {
     const payload = await response.json();
 
-    if (payload.missing) return undefined;
+    if (payload.missing) {
+      return undefined;
+    }
 
-    return { error: payload.error || window.protectedGlobals.serverErrorMsg[response.status] || `Failed to read file: ${normalizedPath}` };
+    return {
+      error: window.protectedGlobals.serverErrorMsg[response.status] || payload.error || "unknown error",
+      errorCode: payload.errorCode || "FS_UNKNOWN_ERROR",
+      status: response.status,
+    };
   }
 
   if (!response.ok) {
-    return { error: window.protectedGlobals.serverErrorMsg[response.status] || `Failed to read file: ${normalizedPath}` };
+    return {
+      error: window.protectedGlobals.serverErrorMsg[response.status] || response.error || "unknown error",
+      errorCode: "FS_UNKNOWN_ERROR",
+      status: response.status,
+    };
   }
 
   const fileSize = Number(response.headers.get("content-length") || 0);
@@ -245,11 +260,12 @@ window.protectedGlobals.ReadFolder = async function (relPath, options = { detail
     detail: options.detail,
     directoryDetail: options.directoryDetail
   });
+  if (res.error) return { code: res.status, error: res.error, errorCode: res.errorCode };
   return res.files;
 };
 window.protectedGlobals.WatchFile = function (relPath, callback, options = {}) {
   if (typeof callback !== "function") {
-    return { error: "Callback must be a function", closed: true };
+    return { error: "Callback must be a function", errorCode: "FS_INVALID_OPERATION", closed: true };
   }
 
   const normalizedPath = window.protectedGlobals.normalizeFsPath(relPath, { allowRoot: true });
@@ -353,7 +369,7 @@ window.protectedGlobals.WriteFile = async function (
   const normalizedPath = window.protectedGlobals.normalizeFsPath(relPath);
   const opt = { ...options };
   if (!opt.retrytimeout) {
-    opt.retrytimeout = 15000; // default 15 seconds
+    opt.retrytimeout = 3 * 60 * 1000; // default 3 minutes
   }
 
   function utf8ToBase64(str) {
@@ -418,11 +434,13 @@ window.protectedGlobals.WriteFile = async function (
       const controller = new AbortController();
 
       const timeout = setTimeout(
-        () => controller.abort(),
+        () => {
+          controller.abort();
+          opt.retrytimeout = Math.min(opt.retrytimeout * 2, 600000); // Exponential backoff for timeout, max 10 minutes
+        },
         opt.retrytimeout
       );
 
-      opt.retrytimeout = Math.min(opt.retrytimeout * 2, 30000); // Exponential backoff for timeout, max 30 seconds
       try {
         response = await fetch(window.protectedGlobals.SERVER, {
           method: "POST",
@@ -444,7 +462,7 @@ window.protectedGlobals.WriteFile = async function (
         const timedOut = err.name === "AbortError";
 
         if (!timedOut || attempt === maxAttempts) {
-          return { error: timedOut ? "Request timed out" : String(err) };
+          return { error: timedOut ? "Request timed out" : String(err), errorCode: "FS_REQUEST_FAILED" };
         }
 
         await new Promise((resolve) => setTimeout(resolve, Math.min(1000 * (2 ** (attempt - 1)), 8000)));
@@ -461,8 +479,9 @@ window.protectedGlobals.WriteFile = async function (
       body = {};
     }
     if (!response.ok && response.status !== 401) {
-      body.error = body.error || window.protectedGlobals.serverErrorMsg[response.status] || 'invalid';
-      body.error !== 'invalid' ? alert(body.error) : null;
+      body.status = response.status;
+      body.error = window.protectedGlobals.serverErrorMsg[response.status] ||  body.error || 'invalid';
+      body.error == window.protectedGlobals.serverErrorMsg[response.status] ? alert(body.error) : null;
     }
 
     if (
@@ -471,7 +490,7 @@ window.protectedGlobals.WriteFile = async function (
     ) {
       const refilled = await window.protectedGlobals.showSessionExpiredDialog().catch(() => false);
       if (refilled) return await sendChunk(chunk, chunkReplace);
-      return { error: "unauthorized" };
+      return { error: "unauthorized", errorCode: "FS_UNAUTHORIZED", status: response.status };
     }
     return {
       response,
@@ -622,7 +641,7 @@ window.protectedGlobals.showSessionExpiredDialog = function () {
   const closeX = document.createElement("button");
   closeX.className = "session-expired-close";
   closeX.setAttribute("aria-label", "Close dialog");
-  closeX.textContent = "✕";
+  closeX.innerHTML = window.protectedGlobals.windowControlSvgs.close;
   Object.assign(closeX.style, {
     border: "none",
     background: "transparent",
@@ -868,7 +887,7 @@ window.protectedGlobals.filePost = async function (data) {
       clearTimeout(timeout);
 
       if (attempt === MAX_RETRIES) {
-        return { error: "Request failed after multiple attempts: " + String(err) };
+        return { error: "Request failed after multiple attempts: " + String(err), errorCode: "FS_REQUEST_FAILED" };
       }
 
       await new Promise((resolve) => setTimeout(resolve, Math.min(1000 * (2 ** (attempt - 1)), 8000)));
@@ -877,7 +896,7 @@ window.protectedGlobals.filePost = async function (data) {
   }
 
   if (!res) {
-    return { error: "Request failed after multiple attempts" };
+    return { error: "Request failed after multiple attempts", errorCode: "FS_REQUEST_FAILED" };
   }
 
   let body = {};
@@ -886,19 +905,110 @@ window.protectedGlobals.filePost = async function (data) {
   } catch (err) {
     body = {};
   }
+  body.status = res.status;
   window.protectedGlobals.extractAuthTokenFromResponse(body);
   if (!res.ok && !(res.status === 401)) {
     body.error = body.error || window.protectedGlobals.serverErrorMsg[res.status] || "invalid";
-    body.error !== 'invalid' ? alert(body.error) : null;
+    window.protectedGlobals.serverErrorMsg[res.status] ? alert(window.protectedGlobals.serverErrorMsg[res.status]) : null;
   }
   if (res.status === 401 && !window.protectedGlobals.firstlogin) {
     const refilled = await window.protectedGlobals.showSessionExpiredDialog().catch(() => false);
     if (refilled) return await window.protectedGlobals.filePost(data);
-    return { error: "unauthorized" };
+    return { status: res.status, error: "unauthorized", errorCode: "FS_UNAUTHORIZED" };
   }
   window.protectedGlobals.firstlogin = false;
   return body;
 };
+
+// quota api
+(() => {
+  async function quotaRequest(endpoint, method) {
+    let endpointUrl;
+    try {
+      endpointUrl = new URL(window.protectedGlobals.SERVER, window.location.href);
+      const endpointPath = endpointUrl.pathname.replace(/\/fetchfiles\/?$/, `/${endpoint}`);
+      if (endpointPath === endpointUrl.pathname) {
+        return { error: "Filesystem server URL is not configured", errorCode: "FS_INVALID_OPERATION" };
+      }
+      endpointUrl.pathname = endpointPath;
+      endpointUrl.search = "";
+      endpointUrl.hash = "";
+    } catch (err) {
+      return { error: "Could not resolve quota endpoint URL", errorCode: "FS_INVALID_OPERATION" };
+    }
+
+    const headers = { "X-Username": window.protectedGlobals.getCurrentUsernameForRequests() };
+    if (window.protectedGlobals.data.authToken) {
+      headers.Authorization = "Bearer " + window.protectedGlobals.data.authToken;
+    }
+
+    const MAX_RETRIES = 3;
+    let timeoutMs = 5000;
+    let response;
+
+    for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), timeoutMs);
+      timeoutMs = Math.min(timeoutMs * 2, 30000);
+
+      try {
+        response = await fetch(endpointUrl.toString(), {
+          method,
+          headers,
+          signal: controller.signal,
+        });
+        clearTimeout(timeout);
+
+        const retryable = response.status === 429 || (response.status >= 500 && response.status <= 599);
+        if (!retryable || attempt === MAX_RETRIES) break;
+        await new Promise((resolve) => setTimeout(resolve, Math.min(1000 * (2 ** (attempt - 1)), 8000)));
+      } catch (err) {
+        clearTimeout(timeout);
+        if (attempt === MAX_RETRIES) {
+          return { error: "Quota request failed after multiple attempts: " + String(err), errorCode: "FS_REQUEST_FAILED" };
+        }
+        await new Promise((resolve) => setTimeout(resolve, Math.min(1000 * (2 ** (attempt - 1)), 8000)));
+      }
+    }
+
+    if (!response) {
+      return { error: "Quota request failed after multiple attempts", errorCode: "FS_REQUEST_FAILED" };
+    }
+
+    let body;
+    try {
+      body = await response.json();
+    } catch {
+      body = {};
+    }
+    if (!body || typeof body !== "object") body = {};
+    body.status = response.status;
+
+    if (response.status === 401) {
+      const refilled = await window.protectedGlobals.showSessionExpiredDialog().catch(() => false);
+      if (refilled) return await quotaRequest(endpoint, method);
+      return { status: 401, error: "unauthorized", errorCode: "FS_UNAUTHORIZED" };
+    }
+
+    if (!response.ok) {
+      return {
+        ...body,
+        status: response.status,
+        error: body.error || window.protectedGlobals.serverErrorMsg[response.status] || "Quota request failed",
+        errorCode: body.errorCode || "FS_UNKNOWN_ERROR",
+      };
+    }
+
+    return body;
+  }
+
+  window.protectedGlobals.getUserStorageUsage = function () {
+    return quotaRequest("getUserStorageUsage", "GET");
+  };
+  window.protectedGlobals.repairQuotaCache = function () {
+    return quotaRequest("repairQuotaCache", "POST");
+  };
+})();
 
 window.protectedGlobals.posttaskbuttons = async function posttaskbuttons(data) {
   return await window.protectedGlobals.persistUserProfilePatch({ taskbuttons: data });
@@ -1043,9 +1153,9 @@ document.documentElement.style.height = "100%";
 document.body.style.margin = "0";
 document.body.style.height = "100vh";
 window.protectedGlobals.refreshBackground = async function refreshBackground(backgroundBuffer) {
-  if (!backgroundBuffer) {
-    backgroundBuffer = await window.protectedGlobals.ReadFile("/systemfiles/background/background.png", { buffer: true, direct: true });
-  }
+    if (!backgroundBuffer) {
+      backgroundBuffer = await window.protectedGlobals.ReadFile("/systemfiles/background/background.png", { buffer: true, direct: true });
+    }
   if (!backgroundBuffer) {
       backgroundBuffer = await window.protectedGlobals.ReadFile("/systemfiles/background/origbackground.png", { buffer: true, direct: true });
   }

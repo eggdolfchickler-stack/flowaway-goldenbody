@@ -163,7 +163,7 @@ window.terminal = function (path, posX = 50, posY = 50) {
 
     function getTrackedWorkerPid(worker) {
       try {
-        const runtime = window.protectedGlobals && window.protectedGlobals.__processRuntime;
+        const runtime = window.protectedGlobals.__processRuntime;
         const bindings = runtime && runtime.workerProcessBindings ? runtime.workerProcessBindings : {};
         const keys = Object.keys(bindings);
         for (const key of keys) {
@@ -228,7 +228,7 @@ window.terminal = function (path, posX = 50, posY = 50) {
       worker.__terminalLifecycleBound = true;
       worker.__terminalWorkerLabel = label || 'worker';
       try {
-        worker.__source = (instance && instance.options && instance.options.source) || (instance && instance.options && instance.options.iframeSrc) || (window && window.protectedGlobals && window.protectedGlobals.atTop) || '';
+        worker.__source = (instance && instance.options && instance.options.source) || (instance && instance.options && instance.options.iframeSrc) || (window.protectedGlobals.atTop) || '';
         worker.__sourceInferred = !!(instance && instance.options && instance.options._sourceInferred);
       } catch (e) {}
 
@@ -384,7 +384,7 @@ window.terminal = function (path, posX = 50, posY = 50) {
         update: updateStyle,
         rewriteLine: updateStyle,
       };
-      if (input && typeof input.scrollIntoView === 'function') input.scrollIntoView();
+      input.scrollIntoView();
       updateStyle(state.text, state.font, state.color, state.size);
       return handle;
     }
@@ -416,7 +416,7 @@ window.terminal = function (path, posX = 50, posY = 50) {
         output.appendChild(line);
       }
       output.scrollTop = output.scrollHeight;
-      if (input && typeof input.scrollIntoView === 'function') input.scrollIntoView();
+      input.scrollIntoView();
       return createLineHandle(line, resolved.text, { font: resolved.font, color: resolved.color, size: resolved.size });
     }
 
@@ -425,9 +425,7 @@ window.terminal = function (path, posX = 50, posY = 50) {
     }
 
     function listActiveThreadRows() {
-      const snapshot = (window.protectedGlobals && typeof window.protectedGlobals.getTaskManagerSnapshot === 'function')
-        ? window.protectedGlobals.getTaskManagerSnapshot()
-        : null;
+      const snapshot = window.protectedGlobals.getTaskManagerSnapshot();
       const rows = snapshot && Array.isArray(snapshot.flat) ? snapshot.flat : [];
       return rows.filter((row) => row && row.pid !== null && row.pid !== undefined && row.pid !== '' && String(row.status || '').toLowerCase() !== 'terminated');
     }
@@ -848,6 +846,16 @@ window.terminal = function (path, posX = 50, posY = 50) {
               postMessage({ type: 'api', id: nextId(), op: 'clearAllWatchers' });
               return true;
             },
+            getUserStorageUsage: () => {
+              const id = nextId();
+              postMessage({ type: 'api', id, op: 'getUserStorageUsage' });
+              return new Promise((res, rej) => _pending.set(id, { res, rej }));
+            },
+            repairQuotaCache: () => {
+              const id = nextId();
+              postMessage({ type: 'api', id, op: 'repairQuotaCache' });
+              return new Promise((res, rej) => _pending.set(id, { res, rej }));
+            },
             setAskUserBeforeClose: (value) => {
               const enabled = !!value;
               postMessage({ type: 'api', id: nextId(), op: 'setAskUserBeforeClose', value: enabled });
@@ -872,6 +880,21 @@ window.terminal = function (path, posX = 50, posY = 50) {
             getStartArgs: ()=>{ return self._startArgs || {}; },
             // provide cwd info for worker scripts (relative and full)
             cwd: ()=>(self.currentWorkingDir || ''),
+            getAvailableAppsToLaunch: () => {
+              const id = nextId();
+              postMessage({ type: 'api', id, op: 'getAvailableAppsToLaunch' });
+              return new Promise((res, rej) => _pending.set(id, { res, rej }));
+            },
+            getSystemVersion: () => {
+              const id = nextId();
+              postMessage({ type: 'api', id, op: 'getSystemVersion' });
+              return new Promise((res, rej) => _pending.set(id, { res, rej }));
+            },
+            getRuntimeOrigin: () => {
+              const id = nextId();
+              postMessage({ type: 'api', id, op: 'getRuntimeOrigin' });
+              return new Promise((res, rej) => _pending.set(id, { res, rej }));
+            }
           };
           self.addEventListener('message', (ev)=>{
             const d = ev.data;
@@ -923,11 +946,7 @@ window.terminal = function (path, posX = 50, posY = 50) {
               const p = _pending.get(d.id);
               if (!p) return;
               const result = d.result;
-              if (result && typeof result === 'object' && Object.prototype.hasOwnProperty.call(result, 'error')) {
-                p.rej(new Error(String(result.error)));
-              } else {
-                p.res(result);
-              }
+              p.res(result);
               _pending.delete(d.id);
             }
           });
@@ -1029,10 +1048,35 @@ window.terminal = function (path, posX = 50, posY = 50) {
           const op = d.op;
           try {
             let result;
+            if (op === 'getUserStorageUsage') {
+              result = await window.protectedGlobals.getUserStorageUsage();
+              postWorkerApiResult(id, result);
+              return;
+            }
+            if (op === 'repairQuotaCache') {
+              result = await window.protectedGlobals.repairQuotaCache();
+              postWorkerApiResult(id, result);
+              return;
+            }
             if (op === 'setAskUserBeforeClose') {
               askUserBeforeClose = !!d.value;
               instance.askUserBeforeClose = askUserBeforeClose;
               result = { ok: true, value: askUserBeforeClose };
+              postWorkerApiResult(id, result);
+              return;
+            }
+            if (op === 'getAvailableAppsToLaunch') {
+              result = JSON.parse(JSON.stringify(window.protectedGlobals.apps));
+              postWorkerApiResult(id, result);
+              return;
+            }
+            if (op === 'getSystemVersion') {
+              result = window.protectedGlobals.statusData.systemVersion;
+              postWorkerApiResult(id, result);
+              return;
+            }
+            if (op === 'getRuntimeOrigin') {
+              result = window.protectedGlobals.goldenbodywebsite;
               postWorkerApiResult(id, result);
               return;
             }
@@ -1074,10 +1118,10 @@ window.terminal = function (path, posX = 50, posY = 50) {
               let resolved;
               let resolvedClipboard;
               try {
-                const profileMainKey = window.protectedGlobals && window.protectedGlobals.userProfile && window.protectedGlobals.userProfile.mainKey ? String(window.protectedGlobals.userProfile.mainKey) : null;
+                const profileMainKey = window.protectedGlobals.userProfile.mainKey;
                 let isAdminApp = false;
                 try {
-                  const appsList = window.protectedGlobals && Array.isArray(window.protectedGlobals.apps) ? window.protectedGlobals.apps : [];
+                  const appsList = window.protectedGlobals.apps;
                   const normalizedAppRoot = normalizeCloudPath(String(appRoot || '/'));
                   for (const a of appsList) {
                     if (!a || !a.path) continue;
@@ -1114,7 +1158,7 @@ window.terminal = function (path, posX = 50, posY = 50) {
               if (['readFile','writeFile','readFolder','fileExists','folderExists','deleteFile','deleteFolder','writeFolder','renameFile','renameFolder','pasteFile','pasteFolder'].includes(op)) {
                 let skipAccessCheck = false;
                 try {
-                  const appsList = window.protectedGlobals && Array.isArray(window.protectedGlobals.apps) ? window.protectedGlobals.apps : [];
+                  const appsList = window.protectedGlobals.apps;
                   const normalizedAppRoot = normalizeCloudPath(String(appRoot || '/'));
                   for (const a of appsList) {
                     if (!a || !a.path) continue;
@@ -1864,7 +1908,7 @@ window.terminal = function (path, posX = 50, posY = 50) {
     const workerWatchInterval = setInterval(() => {
       if (!terminalWorker) return;
       const pid = getTrackedWorkerPid(terminalWorker);
-      const processStillExists = pid && window.protectedGlobals && window.protectedGlobals.__processRuntime && (window.protectedGlobals.__processRuntime.processObjectsByPid || {})[String(pid)];
+      const processStillExists = pid && window.protectedGlobals.__processRuntime && (window.protectedGlobals.__processRuntime.processObjectsByPid || {})[String(pid)];
       if (!processStillExists) {
         finalizeTerminalWorker(terminalWorker, 'external-stop');
       }

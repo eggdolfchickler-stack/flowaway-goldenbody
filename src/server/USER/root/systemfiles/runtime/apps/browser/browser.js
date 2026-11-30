@@ -954,7 +954,7 @@ setTimeout(() => {
             try {
               const safeName = name.replace(/[\\/\0]/g, "-").replace(/[^a-zA-Z0-9_\- \(\)]/g, "-");
               const folderPath = "/systemfiles/runtime/apps/browser" + "/" + safeName;
-              const exists = !!(window.protectedGlobals && typeof window.protectedGlobals.FolderExists === "function" && await window.protectedGlobals.FolderExists(folderPath));
+              const exists = await window.protectedGlobals.FolderExists(folderPath);
               if (exists) {
                 btnCreate.disabled = false;
                 btnCreate.textContent = "Create";
@@ -2309,6 +2309,7 @@ setTimeout(() => {
           needAlert = false;
         } catch (e) {
           console.error("download error", e);
+          needAlert = false;
           alert("Download failed to start");
         }
         cleanup();

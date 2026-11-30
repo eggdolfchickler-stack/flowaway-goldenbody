@@ -700,7 +700,7 @@ setTimeout(() => {
 }, 100);
 
 setTimeout(() => {
-document.documentElement.style.filter = `brightness(${window.protectedGlobals.statusData && window.protectedGlobals.statusData.brightness}%)`;
+document.documentElement.style.filter = `brightness(${window.protectedGlobals.statusData.brightness}%)`;
 }, 1000);
 
   let currentWindowXY = { x: 50, y: 50 };

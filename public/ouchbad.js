@@ -67,7 +67,7 @@ window.protectedGlobals.firstlogin = false;
   box.style.margin = '0';
   box.style.padding = '12px 14px 10px';
   box.style.background = '#2c2f33';
-  box.style.borderRadius = '16px';
+  box.style.borderRadius = '9px';
   box.style.border = '2px solid rgba(255,255,255,0.06)';
   box.style.boxShadow = '0 0 0 1px rgba(255,255,255,0.03), 0 12px 28px rgba(0,0,0,0.35)';
   box.style.display = 'flex';
@@ -76,85 +76,128 @@ window.protectedGlobals.firstlogin = false;
   box.style.color = '#f3f6f8';
 
   box.innerHTML = `
-    <div style="text-align:center; margin-bottom:6px;">
-      <h1 style="margin:0; font-size:clamp(1.45rem, 2.2vw, 2.1rem); line-height:1.15; font-weight:500; letter-spacing:-0.04em; color:#f2f3f5;">Welcome Back</h1>
-      <div style="margin-top:6px; font-size:clamp(0.82rem, 1vw, 0.96rem); line-height:1.25; font-weight:400; color:#e7ebef; opacity:0.92;">Log in to access your account</div>
-    </div>
+    <style>
+      body:has(#zmc-login) {
+        background: #f3f6fb !important;
+        color: #172033 !important;
+      }
+      body:has(#zmc-login) > div:first-child > div:first-child {
+        width: min(920px, calc(100vw - 32px)) !important;
+        box-sizing: border-box !important;
+        padding: 22px !important;
+        background: #fff !important;
+        color: #172033 !important;
+        border: 1px solid #e1e7f0 !important;
+        box-shadow: 0 18px 50px rgba(32, 55, 90, 0.12) !important;
+      }
+      .auth-heading { text-align: center; margin-bottom: 18px; }
+      .auth-heading h1 { margin: 0; color: #172033; font-size: clamp(1.5rem, 2.2vw, 2rem); line-height: 1.15; font-weight: 500; letter-spacing: -0.035em; }
+      .auth-heading p { margin: 7px 0 0; color: #667085; font-size: 0.94rem; }
+      .auth-layout { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr); gap: 18px; }
+      .auth-panel { min-width: 0; padding: 20px; border: 1px solid #e5eaf2; border-radius: 8px; background: #fff; }
+      .auth-panel h2 { margin: 0 0 15px; color: #202b3c; font-size: 1.08rem; }
+      .field-label { display: block; margin: 0 0 5px; color: #344054; font-size: 0.82rem; font-weight: 500; }
+      .auth-input { width: 100%; height: 40px; padding: 0 11px; box-sizing: border-box; border: 1px solid #d5dce7; border-radius: 8px; background: #fff; color: #172033; font: inherit; font-size: 0.92rem; outline: none; }
+      .auth-input:focus { border-color: #4285f4; box-shadow: 0 0 0 3px rgba(66, 133, 244, 0.14); }
+      .auth-field { margin-bottom: 13px; }
+      .password-field { position: relative; }
+      .password-field .auth-input { padding-right: 42px; }
+      #zmc-pass-toggle { position: absolute; right: 9px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; justify-content: center; padding: 5px; border: 0; background: transparent; color: #667085; cursor: pointer; }
+      .primary-action, .signup-action, .recovery-action, .recovery-summary { width: 100%; box-sizing: border-box; min-height: 38px; border-radius: 8px; font: inherit; font-size: 0.84rem; font-weight: 500; cursor: pointer; }
+      .primary-action { margin-top: 2px; border: 1px solid #2670d8; background: #2f7fe8; color: #fff; box-shadow: 0 2px 5px rgba(47, 127, 232, 0.2); }
+      .primary-action:hover { background: #246fd3; }
+      .consent-row { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; color: #667085; font-size: 0.76rem; line-height: 1.45; }
+      .consent-row input { margin: 2px 0 0; flex-shrink: 0; accent-color: #2f7fe8; }
+      .consent-row a { color: #2169c7; }
+      .signup-block { margin-top: 17px; padding-top: 15px; border-top: 1px solid #edf0f5; text-align: center; }
+      .signup-block p { margin: 0 0 9px; color: #667085; font-size: 0.84rem; }
+      .signup-action { border: 1px solid #21834a; background: #2d9b59; color: #fff; }
+      .signup-action:hover { background: #25854c; }
+      .recovery-panel { background: #f8fafc; border-color: #e8edf4; }
+      .recovery-panel h2 { margin-bottom: 7px; }
+      .recovery-intro { margin: 0 0 14px; color: #667085; font-size: 0.82rem; line-height: 1.5; }
+      .recovery-summary { display: flex; align-items: center; justify-content: center; padding: 0 12px; border: 1px solid #dfe5ed; background: #fff; color: #344054; text-align: center; list-style: none; }
+      .recovery-summary::-webkit-details-marker { display: none; }
+      .recovery-summary::after { content: "+"; margin-left: 8px; color: #667085; font-size: 1rem; }
+      .recovery-tools[open] .recovery-summary::after { content: "−"; }
+      .recovery-actions { display: grid; gap: 7px; margin-top: 10px; }
+      .recovery-action { min-height: 34px; padding: 6px 9px; border: 1px solid #dfe5ed; background: #fff; color: #344054; text-align: left; }
+      .recovery-action:hover, .recovery-summary:hover { background: #f1f5f9; border-color: #cbd5e1; }
+      .recovery-select { width: 100%; min-height: 36px; padding: 6px 8px; box-sizing: border-box; border: 1px solid #d5dce7; border-radius: 7px; background: #fff; color: #344054; font: inherit; font-size: 0.78rem; }
+      .shared-status { min-height: 20px; margin-top: 13px; padding: 0 4px; color: #475467; font-size: 0.82rem; line-height: 1.45; text-align: center; }
+      @media (max-width: 680px) {
+        body:has(#zmc-login) > div:first-child > div:first-child { width: min(480px, calc(100vw - 24px)) !important; padding: 16px !important; }
+        .auth-heading { margin-bottom: 13px; }
+        .auth-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+        .auth-panel { padding: 16px; }
+      }
+    </style>
 
-    <div style="display:flex; flex-direction:column; gap:8px; margin-top:4px;">
-      <div>
-        <label for="zmc-user" style="display:block; margin:0 0 4px; font-size:clamp(0.72rem, 1vw, 0.86rem); font-weight:700; color:#f5f7fa;">Username</label>
-        <input id="zmc-user" placeholder="Enter username" style="width:100%;height:38px;padding:0 10px;box-sizing:border-box;border:none;border-radius:9px;background:#dfe3e8;color:#2d3034;font-size:clamp(0.82rem, 0.9vw, 0.96rem);outline:none;box-shadow:inset 0 0 0 1px rgba(0,0,0,0.04);">
-      </div>
+    <header class="auth-heading">
+      <h1>Welcome Back</h1>
+      <p>Log in to access your account</p>
+    </header>
 
-      <div>
-        <label for="zmc-pass" style="display:block; margin:0 0 4px; font-size:clamp(0.72rem, 1vw, 0.86rem); font-weight:700; color:#f5f7fa;">
-          Password
-        </label>
-
-        <div style="position:relative; width:100%;">
-          <input
-            id="zmc-pass"
-            type="password"
-            placeholder="Enter password"
-            style="width:100%; height:38px; padding:0 40px 0 10px; box-sizing:border-box; border:none; border-radius:9px; background:#dfe3e8; color:#2d3034; font-size:clamp(0.82rem, 0.9vw, 0.96rem); outline:none; box-shadow:inset 0 0 0 1px rgba(0,0,0,0.04);"
-          >
-
-          <button
-            type="button"
-            aria-label="Show password"
-            id="zmc-pass-toggle"
-            style="position:absolute; right:10px; top:50%; transform:translateY(-50%); border:none; background:transparent; padding:4px; cursor:pointer; color:#555b63; display:flex; align-items:center; justify-content:center;"
-          >
-            <svg id="zmc-eye-icon" xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 3l18 18"/>
-              <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/>
-              <path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a15.8 15.8 0 0 1-3 3.8"/>
-              <path d="M6.6 6.6C3.6 8.5 2 12 2 12s3.6 7 10 7a10.8 10.8 0 0 0 4.1-.8"/>
-            </svg>
-          </button>
+    <main class="auth-layout">
+      <section class="auth-panel" aria-labelledby="login-heading">
+        <h2 id="login-heading">Sign in</h2>
+        <div class="auth-field">
+          <label class="field-label" for="zmc-user">Username</label>
+          <input class="auth-input" id="zmc-user" placeholder="Enter username" autocomplete="username">
         </div>
-      </div>
-    </div>
 
-    <button id="zmc-login" style="width:100%;margin-top:10px;height:40px;border:none;border-radius:9px;background:#2f7fe8;color:#f5f7fa;font-size:clamp(0.9rem, 1.2vw, 1.05rem);font-weight:800;letter-spacing:0.02em;cursor:pointer;box-shadow:0 2px 0 rgba(0,0,0,0.15);">LOG IN</button>
+        <div class="auth-field">
+          <label class="field-label" for="zmc-pass">Password</label>
+          <div class="password-field">
+            <input class="auth-input" id="zmc-pass" type="password" placeholder="Enter password" autocomplete="current-password">
+            <button type="button" aria-label="Show password" id="zmc-pass-toggle">
+              <svg id="zmc-eye-icon" xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 3l18 18"/>
+                <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/>
+                <path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a15.8 15.8 0 0 1-3 3.8"/>
+                <path d="M6.6 6.6C3.6 8.5 2 12 2 12s3.6 7 10 7a10.8 10.8 0 0 0 4.1-.8"/>
+              </svg>
+            </button>
+          </div>
+        </div>
 
-    <label style="display:flex;align-items:flex-start;gap:8px;width:100%;margin-top:10px;font-size:13px;line-height:1.4;color:#dfe7f1;">
-      <input id="zmc-consent" type="checkbox" style="margin-top:2px;flex-shrink:0;">
-      <span>By continuing, I agree the <a href="termsofservice.html" target="_blank" rel="noreferrer" style="color:#7dd3fc;">Terms of Service</a> and <a href="privacypolicy.html" target="_blank" rel="noreferrer" style="color:#7dd3fc;">Privacy Policy</a>.</span>
-    </label>
+        <button id="zmc-login" class="primary-action">Sign in</button>
+        <div class="signup-block">
+          <p>Don't have an account yet?</p>
+          <button id="zmc-register" class="signup-action">Create Account</button>
+        </div>
+        <div id="zmc-msg" class="shared-status" role="status" aria-live="polite"></div>
+        <label class="consent-row">
+          <input id="zmc-consent" type="checkbox">
+          <span>By continuing, I agree to the <a href="termsofservice.html" target="_blank" rel="noreferrer">Terms of Service</a> and <a href="privacypolicy.html" target="_blank" rel="noreferrer">Privacy Policy</a>.</span>
+        </label>
+      </section>
 
-    <div id="zmc-msg" style="margin-top:6px;font-size:12px;text-align:center;min-height:16px;color:#f4f7fa;"></div>
-
-    <div style="margin-top:10px; padding-top:10px; border-top:1px solid rgba(255,255,255,0.08);">
-      <div style="text-align:center; font-size:clamp(0.8rem, 0.9vw, 0.9rem); color:#f0f4f7; margin-bottom:8px;">Don't have an account yet?</div>
-      <button id="zmc-register" style="width:100%;height:40px;border:none;border-radius:9px;background:#3b9f59;color:#f5f7fa;font-size:clamp(0.9rem, 1.2vw, 1.05rem);font-weight:800;letter-spacing:0.02em;cursor:pointer;box-shadow:0 2px 0 rgba(0,0,0,0.15);">CREATE YOUR ACCOUNT</button>
-    </div>
-
-    <div style="margin-top:10px; text-align:center; font-size:clamp(0.8rem, 0.9vw, 0.9rem); line-height:1.35; color:#f4f7fa; opacity:0.9;">
-      Account recovery options are available below.
-    </div>
-
-    <div style="margin-top:10px;width:100%;padding-top:10px;border-top:1px solid rgba(255,255,255,0.08);">
-      <h3 style="margin:0 0 6px;text-align:center;font-size:clamp(0.9rem, 1vw, 1.02rem);color:#f2f6f8;">Account Repair</h3>
-      <button id="recovery-load" style="width:100%;margin-top:5px; height:28px;border:none;border-radius:7px;background:#f1f5f9;color:#1a1d22;font-size:0.78rem;font-weight:600;cursor:pointer;">
-        Load Recovery Options
-      </button>
-      <button id="update-system" style="width:100%;margin-top:5px;height:28px;border:none;border-radius:7px;background:#f1f5f9;color:#1a1d22;font-size:0.78rem;font-weight:600;cursor:pointer;">Update System</button>
-      <select id="recovery-app-select" style="width:100%;padding:7px 8px;margin:5px 0;box-sizing:border-box;display:block;border-radius:7px;border:1px solid rgba(255,255,255,0.08);background:#f3f5f7;color:#1d2024;font-size:0.75rem;">
-        <option value="" disabled selected>Enter recovery credentials to load system apps</option>
-      </select>
-      <button id="recovery-reset" style="width:100%;margin-top:5px;height:28px;border:none;border-radius:7px;background:#f1f5f9;color:#1a1d22;font-size:0.78rem;font-weight:600;cursor:pointer;">Reset selected system app</button>
-      <select id="recovery-delete-app-select" style="width:100%;padding:7px 8px;margin:5px 0;box-sizing:border-box;display:block;border-radius:7px;border:1px solid rgba(255,255,255,0.08);background:#f3f5f7;color:#1d2024;font-size:0.75rem;">
-        <option value="" disabled selected>Enter recovery credentials to load non-system apps</option>
-      </select>
-      <button id="recovery-delete-app" style="width:100%;margin-top:5px;height:28px;border:none;border-radius:7px;background:#f1f5f9;color:#1a1d22;font-size:0.78rem;font-weight:600;cursor:pointer;">Delete selected non-system app</button>
-      <button id="recovery-reset-systemfiles" style="width:100%;margin-top:5px;height:28px;border:none;border-radius:7px;background:#f1f5f9;color:#1a1d22;font-size:0.78rem;font-weight:600;cursor:pointer;">Reset /systemfiles</button>
-      <button id="recovery-reset-pathperm" style="width:100%;margin-top:5px;height:28px;border:none;border-radius:7px;background:#f1f5f9;color:#1a1d22;font-size:0.78rem;font-weight:600;cursor:pointer;">Reset path permissions</button>
-      <button id="recovery-repair-system" style="width:100%;margin-top:5px;height:28px;border:none;border-radius:7px;background:#f1f5f9;color:#1a1d22;font-size:0.78rem;font-weight:600;cursor:pointer;">Repair system files</button>
-      <button id="recovery-jskeys" style="width:100%;margin-top:5px;height:28px;border:none;border-radius:7px;background:#f1f5f9;color:#1a1d22;font-size:0.78rem;font-weight:600;cursor:pointer;">Restore all JS keys</button>
-      <button id="recovery-delete" style="width:100%;margin-top:5px;height:28px;border:none;border-radius:7px;background:#f1f5f9;color:#1a1d22;font-size:0.78rem;font-weight:600;cursor:pointer;">Delete account</button>
-    </div>
+      <section class="auth-panel recovery-panel" aria-labelledby="recovery-heading">
+        <h2 id="recovery-heading">Need help?</h2>
+        <p class="recovery-intro">Account and system repair tools are available here when something needs attention.</p>
+        <details class="recovery-tools">
+          <summary class="recovery-summary">Show recovery tools</summary>
+          <div class="recovery-actions">
+            <button id="recovery-load" class="recovery-action">Load recovery options</button>
+            <button id="update-system" class="recovery-action">Update system</button>
+            <select id="recovery-app-select" class="recovery-select">
+              <option value="" disabled selected>Enter recovery credentials to load system apps</option>
+            </select>
+            <button id="recovery-reset" class="recovery-action">Reset selected system app</button>
+            <select id="recovery-delete-app-select" class="recovery-select">
+              <option value="" disabled selected>Enter recovery credentials to load non-system apps</option>
+            </select>
+            <button id="recovery-delete-app" class="recovery-action">Delete selected non-system app</button>
+            <button id="recovery-reset-systemfiles" class="recovery-action">Reset /systemfiles</button>
+            <button id="recovery-reset-pathperm" class="recovery-action">Reset path permissions</button>
+            <button id="recovery-repair-system" class="recovery-action">Repair system files</button>
+            <button id="recovery-jskeys" class="recovery-action">Restore all JS keys</button>
+            <button id="recovery-delete" class="recovery-action">Delete account</button>
+          </div>
+        </details>
+      </section>
+    </main>
   `;
 
   function togglePassword() {
@@ -196,12 +239,6 @@ window.protectedGlobals.firstlogin = false;
   function setStatusMessage(el, text, color = '#f4f7fa') {
     el.textContent = text;
     el.style.color = color;
-    el.style.fontSize = '12px';
-    el.style.fontWeight = '600';
-    el.style.lineHeight = '1.5';
-    el.style.textAlign = 'center';
-    el.style.minHeight = '18px';
-    el.style.display = 'block';
   }
 
   function resetSelectPlaceholder(select, message) {
@@ -450,7 +487,7 @@ window.protectedGlobals.firstlogin = false;
     login.disabled = false;
     login.style.cursor = 'pointer';
     login.style.opacity = '1';
-    login.textContent = 'LOG IN';
+    login.textContent = 'Sign in';
     const register = document.getElementById('zmc-register');
     register.style.cursor = 'pointer';
     register.style.opacity = '1';
@@ -480,20 +517,20 @@ window.protectedGlobals.firstlogin = false;
       let settled = false;
 
       const overlay = document.createElement('div');
-      overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;background:rgba(0,0,0,0.72);';
+      overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;background:rgba(15,23,42,0.46);';
 
       const dialog = document.createElement('div');
       dialog.setAttribute('role', 'dialog');
       dialog.setAttribute('aria-modal', 'true');
       dialog.setAttribute('aria-labelledby', 'zmc-delete-title');
-      dialog.style.cssText = 'width:min(360px,calc(100vw - 32px));box-sizing:border-box;padding:18px;border-radius:12px;background:#34383d;color:#f4f7fa;border:1px solid rgba(255,255,255,0.12);box-shadow:0 18px 48px rgba(0,0,0,0.55);';
+      dialog.style.cssText = 'width:min(380px,calc(100vw - 40px));box-sizing:border-box;padding:18px;border-radius:14px;background:#fff;color:#172033;border:1px solid #e5eaf2;box-shadow:0 16px 40px rgba(15,23,42,0.22);';
 
       dialog.innerHTML = `
-        <h2 id="zmc-delete-title" style="margin:0 0 8px;font-size:18px;line-height:1.3;">Delete account?</h2>
-        <p style="margin:0 0 16px;font-size:13px;line-height:1.5;color:#e2e6ea;">This permanently deletes the account and its data. This action cannot be undone.</p>
+        <h2 id="zmc-delete-title" style="margin:0 0 7px;font-size:17px;line-height:1.3;">Delete account?</h2>
+        <p style="margin:0 0 14px;font-size:12.5px;line-height:1.5;color:#667085;">This permanently deletes the account and its data. This action cannot be undone.</p>
         <div style="display:flex;gap:8px;">
-          <button id="zmc-delete-cancel" type="button" style="flex:1;height:38px;border:1px solid rgba(255,255,255,0.14);border-radius:8px;background:#50555b;color:#fff;font-weight:700;cursor:pointer;">Cancel</button>
-          <button id="zmc-delete-confirm" type="button" style="flex:1;height:38px;border:none;border-radius:8px;background:#dc3545;color:#fff;font-weight:800;cursor:pointer;">Delete Account</button>
+          <button id="zmc-delete-cancel" type="button" style="flex:1;height:36px;border:1px solid #dfe5ed;border-radius:8px;background:#f8fafc;color:#344054;font-weight:500;cursor:pointer;">Cancel</button>
+          <button id="zmc-delete-confirm" type="button" style="flex:1;height:36px;border:1px solid #c92a3a;border-radius:8px;background:#dc3545;color:#fff;font-weight:500;cursor:pointer;">Delete Account</button>
         </div>
       `;
 

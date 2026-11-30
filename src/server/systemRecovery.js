@@ -330,7 +330,16 @@ async function restoreSystemAppJsKeys(options = {}) {
   const targetAppsRoot = appsRoot;
   const sourceAppsRoot = sampleAppsRoot;
   const masterKeyPath = path.join(userRoot, 'systemfiles', 'userprofile', 'jsApiKey.txt');
-  const masterKey = options.masterKey || await fs.promises.readFile(masterKeyPath, 'utf8');
+  let masterKey;
+  try {
+    masterKey = options.masterKey || await fs.promises.readFile(masterKeyPath, 'utf8');
+  } catch {
+    const newKey = crypto.randomBytes(16).toString('hex');
+    const userProfileDir = path.join(userRoot, 'systemfiles', 'userprofile');
+    await fs.promises.mkdir(userProfileDir, { recursive: true });
+    await fs.promises.writeFile(path.join(userProfileDir, 'jsApiKey.txt'), newKey, 'utf8');
+    masterKey = newKey;
+  }
 
   const restoredApps = [];
   const definitions = await collectSystemAppDefinitions(sourceAppsRoot);
@@ -377,7 +386,17 @@ async function resetSystemApp(options = {}) {
   await copyDirRecursive(sourceAppDir, targetAppDir);
 
   const masterKeyPath = path.join(userRoot, 'systemfiles', 'userprofile', 'jsApiKey.txt');
-  const masterKey = await fs.promises.readFile(masterKeyPath, 'utf8');
+  let masterKey;
+  try {
+    masterKey = await fs.promises.readFile(masterKeyPath, 'utf8');
+  } catch {
+    // reset profile key too
+    const newKey = crypto.randomBytes(16).toString('hex');
+    const userProfileDir = path.join(userRoot, 'systemfiles', 'userprofile');
+    await fs.promises.mkdir(userProfileDir, { recursive: true });
+    await fs.promises.writeFile(path.join(userProfileDir, 'jsApiKey.txt'), newKey, 'utf8');
+    masterKey = newKey;
+  }
   if (await appRequestsAdminPerm(targetAppDir)) {
     await syncAppJsKey(targetAppDir, masterKey);
   }

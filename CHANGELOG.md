@@ -347,3 +347,30 @@
 - fixed getDirRealSizeBytes() in fetchfiles.js
 - fixed app installer failing to stage large zip files
 - fixed readfile streaming for workers and iframes
+
+# V 2.8.2
+- removed fetchfiles queue because it is causing problems
+- added download file feature for file explorer
+- added (__goldenbodyAPI/api).getSystemVersion(), (__goldenbodyAPI/api).getRuntimeOrigin() for apps/terminal workers to get current system version
+- added api.getAvailableAppsToLaunch() for terminal workers
+- moved main FlowAway GoldenBody server into another folder
+- added general rate limiting for the server itself
+- removed config.js from gitignore
+- added app store
+- improved efficiency for file writes
+- simplifed iframe/file input detectors in app wrapper
+- added blockes to document.write/writeln
+- write operations should be way faster than before, concurrent instead of serial, quota accounting optimized for folder creation
+- quota cache is back with a more solid implementation (less AI slop)
+- downloads now use write file instead of self invent a file write method
+- added error codes for error handling for all the fs apis
+- transfer into recalc for quota rollback in quotafs
+- added repair quota endpoint (repairQuotaCache) to correct quota cache if a drift does occur 
+- fixed master key missing throws in systemRecovery.js
+- fixed app installer allow multi-hits the select button even after selection
+- added api/__goldenbodyAPI.getUserStorageUsage()
+- added api/__goldenbodyAPI.repairQuotaCache()
+- added recalculate storage button in file explorer
+- file explorer display searching when loadTree() is called now
+- added date display in system tray menu, fixed 24 hrs clock while using AM/PM
+- updated ui for login interface

@@ -50,7 +50,7 @@ async function showAppPermissionPrompt(appName, permissionType, diffmsg = false,
         dialog.style.position = "fixed";
 
         // Title
-        const title = document.createElement("h2");
+        const title = document.createElement("h1");
         title.textContent = "Permission Request";
         title.style.cssText = `
             margin:0;
@@ -358,13 +358,13 @@ async function showAppPermissionPrompt(appName, permissionType, diffmsg = false,
                 dialogOpen = true;
                 let allow = await showAppPermissionPrompt(appName, "notification");
                 dialogOpen = false;
-                if (!allow) {
+                if (!allow) { 
                     return;
                 }
             } else if (window.protectedGlobals.appPerms[appName].notification === "false") {
                 return;
             }
-            softAlert(`"${appName}" says: ${e.detail.data.message}`);
+            softAlert(`${e.detail.data.message}`);
             return;
         }
 
@@ -501,7 +501,24 @@ async function showAppPermissionPrompt(appName, permissionType, diffmsg = false,
             }
             return;
         }
-        if (!e.detail.data.path) return;
+        if (e.detail.data.repairQuotaCache) {
+            try {
+                source.postMessage({ repairQuotaCacheResult: true, result: await window.protectedGlobals.repairQuotaCache(), requestId }, "*");
+            } catch (err) {
+                source.postMessage({ error: err.message || String(err), requestId }, "*");
+            }
+        }
+        if (e.detail.data.getUserStorageUsage) {
+            try {
+                source.postMessage({ getUserStorageUsageResult: true, result: await window.protectedGlobals.getUserStorageUsage(), requestId }, "*");
+            } catch (err) {
+                source.postMessage({ error: err.message || String(err), requestId }, "*");
+            }
+        }
+        if (!e.detail.data.path) {
+            source.postMessage({ error: "Missing path", requestId: requestId }, "*");
+            return;
+        }
         if (typeof options !== "object" || options === null) options = undefined;
 
         function postReadFileResponse(source, requestId, result) {

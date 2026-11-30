@@ -350,7 +350,10 @@ async function handleWatchConnection(ws, req) {
 
     watcher.on('error', error => {
       if (ws.readyState === 1) {
-        sendEvent('error', targetPath, { error: "An error occurred while watching the path. Try reconnecting." });
+        sendEvent('error', targetPath, {
+          error: "An error occurred while watching the path. Try reconnecting.",
+          errorCode: "FS_WATCH_ERROR",
+        });
       }
     });
 

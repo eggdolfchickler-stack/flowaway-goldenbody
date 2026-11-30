@@ -1503,7 +1503,6 @@
             cancelPotentialDrag();
             return;
           }
-          window.dispatchEvent(new CustomEvent("translatedmessage", { detail: { data: e.data, from: appObj.folderName, source: e.source, appName: appObj.id } }));
           if (e.data.setInstanceTitle) {
             instance.title = e.data.title || instance.title;
           } else if (e.data.type === "message" && e.data.toInstance) {
@@ -1529,7 +1528,10 @@
             iframe.contentWindow.postMessage({ requestId: e.data.requestId, theme: window.protectedGlobals.data.dark ? "dark" : "light" }, "*");
           } else if (e.data.getAvailableAppsToLaunch) {
             iframe.contentWindow.postMessage({ requestId: e.data.requestId, result: JSON.parse(JSON.stringify(window.protectedGlobals.apps)) }, "*");
+          } else if (e.data.getRuntimeOrigin) {
+            iframe.contentWindow.postMessage({ requestId: e.data.requestId, result: window.protectedGlobals.goldenbodywebsite }, "*");
           }
+          window.dispatchEvent(new CustomEvent("translatedmessage", { detail: { data: e.data, from: appObj.folderName, source: e.source, appName: appObj.id } }));
         });
         instance.iframe = iframe;
         instance.instanceNum = instanceNum;
@@ -1663,6 +1665,7 @@
     let pkg = {
       folderName: folderName,
       hiddenDragstrip: !!entryObj.hiddenDragstrip,
+      version: entryObj.version || "unversioned",
       hiddenTitlebar: !!entryObj.hiddenTitlebar,
       startupPos,
       enableDebugging: !!entryObj.enableDebugging,

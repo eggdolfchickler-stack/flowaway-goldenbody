@@ -880,7 +880,7 @@ window.settings = async function (posX = 50, posY = 50) {
     iconWrapper.style.overflow = "hidden";
     iconWrapper.style.flexShrink = "0";
 
-    const displayName = appMeta.folderName || appMeta.label || appMeta.id || "Unknown App";
+    const displayName = appMeta.label || appMeta.folderName || appMeta.id || "Unknown App";
     const iconTextValue = isInvalidPackage
       ? (String(displayName).charAt(0) || "!").toUpperCase()
       : (appMeta.icon || "");
@@ -955,7 +955,7 @@ window.settings = async function (posX = 50, posY = 50) {
       const targetFolder = appMeta.folderName || "";
       const deleteMessage = isInvalidPackage
         ? `This folder is not a valid installed app package. Deleting it will remove the folder from /systemfiles/runtime/apps.`
-        : "This will delete this app and all the data it wrote in it's own folder. (Note: If you accidentally deleted a system app you can recover it in the login page in the Reset System App section)";
+        : "This will delete this app and all the data it wrote in it's own folder. IMPORTANT: this app will be reinstalled by autoupdate if it is a system app. To disable this, turn off auto-update system! (Note: If you accidentally deleted a system app you can recover it in the login page in the Reset System App section)";
       const userConfirm = await window.protectedGlobals.showConfirmDialog(isInvalidPackage ? "Delete App Folder" : "Delete App", deleteMessage);
       if (!userConfirm) return;
       deleteBtn.disabled = true;
@@ -1558,10 +1558,11 @@ window.settings = async function (posX = 50, posY = 50) {
 
     const closeX = document.createElement("button");
     closeX.setAttribute("aria-label", "Close dialog");
-    closeX.textContent = "✕";
+    closeX.innerHTML = window.protectedGlobals.windowControlSvgs.close;
     Object.assign(closeX.style, {
       border: "none",
       background: "transparent",
+      color: "inherit",
       cursor: "pointer",
       width: "32px",
       height: "28px",

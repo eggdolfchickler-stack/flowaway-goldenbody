@@ -1,4 +1,5 @@
 "use strict";
+(() => {
 let __dragstripHeight = 28;
 const exitPointerLock = document.exitPointerLock.bind(document);
 (() => {
@@ -97,152 +98,6 @@ window.lockAPI = (api, parent) => {
         });
     }
 })();
-// Additional protections: mutation observer and extra API guards
-(function(){
-    const iframeBlockedMessage = "Creation or insertion of iframe elements is blocked.";
-
-    // Prevent cloning nodes that contain iframes
-    try {
-        const _cloneNode = Node.prototype.cloneNode;
-        Object.defineProperty(Node.prototype, 'cloneNode', {
-            value: function(deep) {
-                try {
-                    if (this && this.nodeType === 1) {
-                        if (this.tagName && String(this.tagName).toLowerCase() === 'iframe') {
-                            throw new Error(iframeBlockedMessage);
-                        }
-                        if (deep && this.querySelector && this.querySelector('iframe')) {
-                            throw new Error(iframeBlockedMessage);
-                        }
-                    }
-                } catch (e) {
-                    throw e;
-                }
-                return _cloneNode.call(this, deep);
-            },
-            writable: false,
-            configurable: false,
-        });
-    } catch (e) {}
-
-    // Block common insertion helpers: append, prepend, before, after, replaceWith, insertAdjacentElement
-    const safeGuardAppendLike = (proto, name) => {
-        try {
-            const orig = proto[name];
-            if (!orig) return;
-            Object.defineProperty(proto, name, {
-                value: function() {
-                    for (let i = 0; i < arguments.length; i++) {
-                        const node = arguments[i];
-                        if (node && ((typeof node.tagName === 'string' && node.tagName.toUpperCase() === 'IFRAME') || (typeof HTMLIFrameElement !== 'undefined' && node instanceof HTMLIFrameElement))) {
-                            throw new Error(iframeBlockedMessage);
-                        }
-                        // if a string is provided (e.g., insertAdjacentElement not relevant) skip
-                    }
-                    return orig.apply(this, arguments);
-                },
-                writable: false,
-                configurable: false,
-            });
-        } catch (e) {}
-    };
-
-    safeGuardAppendLike(Element.prototype, 'append');
-    safeGuardAppendLike(Element.prototype, 'prepend');
-    safeGuardAppendLike(Element.prototype, 'before');
-    safeGuardAppendLike(Element.prototype, 'after');
-    safeGuardAppendLike(Element.prototype, 'replaceWith');
-    safeGuardAppendLike(Element.prototype, 'insertAdjacentElement');
-
-    // Block setting outerHTML that contains iframe tags
-    try {
-        const descOuter = Object.getOwnPropertyDescriptor(Element.prototype, 'outerHTML');
-        if (descOuter && descOuter.set) {
-            Object.defineProperty(Element.prototype, 'outerHTML', {
-                get: descOuter.get,
-                set: function(html) {
-                    if (typeof html === 'string' && /<iframe[\s>]/i.test(html)) {
-                        throw new Error(iframeBlockedMessage);
-                    }
-                    return descOuter.set.call(this, html);
-                },
-                configurable: false,
-                enumerable: descOuter.enumerable
-            });
-        }
-    } catch (e) {}
-
-    // Block Range.createContextualFragment
-    try {
-        if (typeof Range !== 'undefined' && Range.prototype && Range.prototype.createContextualFragment) {
-            const _createCF = Range.prototype.createContextualFragment;
-            Object.defineProperty(Range.prototype, 'createContextualFragment', {
-                value: function(html) {
-                    if (typeof html === 'string' && /<iframe[\s>]/i.test(html)) {
-                        throw new Error(iframeBlockedMessage);
-                    }
-                    return _createCF.call(this, html);
-                },
-                writable: false,
-                configurable: false,
-            });
-        }
-    } catch (e) {}
-
-    // Block DOMParser.parseFromString
-    try {
-        if (typeof DOMParser !== 'undefined' && DOMParser.prototype && DOMParser.prototype.parseFromString) {
-            const _parse = DOMParser.prototype.parseFromString;
-            Object.defineProperty(DOMParser.prototype, 'parseFromString', {
-                value: function(str, type) {
-                    if (typeof str === 'string' && /<iframe[\s>]/i.test(str)) {
-                        throw new Error(iframeBlockedMessage);
-                    }
-                    return _parse.call(this, str, type);
-                },
-                writable: false,
-                configurable: false,
-            });
-        }
-    } catch (e) {}
-
-    // MutationObserver to remove any iframes that bypass API guards
-    try {
-        const observer = new MutationObserver((mutations) => {
-            for (const m of mutations) {
-                if (m.addedNodes && m.addedNodes.length) {
-                    for (const node of Array.from(m.addedNodes)) {
-                        try {
-                            if (node && node.tagName && String(node.tagName).toLowerCase() === 'iframe') {
-                                node.remove();
-                                continue;
-                            }
-                            // if subtree contains iframe, remove them
-                            if (node && node.querySelector) {
-                                const list = node.querySelectorAll('iframe');
-                                for (const f of Array.from(list)) {
-                                    f.remove();
-                                }
-                            }
-                        } catch (e) {}
-                    }
-                }
-            }
-        });
-        observer.observe(document.documentElement || document, { childList: true, subtree: true });
-
-        // Periodic sweep fallback
-        setInterval(() => {
-            try {
-                const els = document.querySelectorAll('iframe');
-                for (const el of Array.from(els)) {
-                    el.remove();
-                }
-            } catch (e) {}
-        }, 500);
-    } catch (e) {}
-
-})();
 
 (function () {
     const fileInputBlockedMessage = "File input creation is blocked.";
@@ -250,7 +105,6 @@ window.lockAPI = (api, parent) => {
 
     const isFileTypeValue = (value) => typeof value === 'string' && value.toLowerCase() === 'file';
     const isIframeTagName = (tagName) => typeof tagName === 'string' && String(tagName).toLowerCase() === 'iframe';
-    const hasIframeHtml = (value) => typeof value === 'string' && /<iframe[\s>]/i.test(value);
     const isFileInputHtml = (value) => {
         if (typeof value !== 'string') return false;
         return /<input\b(?:(?:"[^"]*"|'[^']*'|[^>])*?)\btype\s*=\s*(?:["']?\s*file\s*["']?)\b/i.test(value)
@@ -266,231 +120,6 @@ window.lockAPI = (api, parent) => {
         if (!node || typeof node !== 'object') return false;
         return isIframeTagName(node.tagName) || (typeof HTMLIFrameElement !== 'undefined' && node instanceof HTMLIFrameElement);
     };
-
-    try {
-        const _setAttribute = Element.prototype.setAttribute;
-        Object.defineProperty(Element.prototype, 'setAttribute', {
-            value: function (name, value) {
-                if (String(name).toLowerCase() === 'type' && isFileTypeValue(String(value))) {
-                    throw new Error(fileInputBlockedMessage);
-                }
-                return _setAttribute.call(this, name, value);
-            },
-            writable: false,
-            configurable: false,
-        });
-    } catch (e) {}
-
-    try {
-        const _setAttributeNS = Element.prototype.setAttributeNS;
-        if (_setAttributeNS) {
-            Object.defineProperty(Element.prototype, 'setAttributeNS', {
-                value: function (namespace, qualifiedName, value) {
-                    if (String(qualifiedName).toLowerCase() === 'type' && isFileTypeValue(String(value))) {
-                        throw new Error(fileInputBlockedMessage);
-                    }
-                    return _setAttributeNS.call(this, namespace, qualifiedName, value);
-                },
-                writable: false,
-                configurable: false,
-            });
-        }
-    } catch (e) {}
-
-    try {
-        const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'type');
-        if (desc && desc.set) {
-            Object.defineProperty(HTMLInputElement.prototype, 'type', {
-                get: desc.get,
-                set: function (value) {
-                    if (isFileTypeValue(String(value))) {
-                        throw new Error(fileInputBlockedMessage);
-                    }
-                    return desc.set.call(this, value);
-                },
-                configurable: false,
-                enumerable: desc.enumerable,
-            });
-        }
-    } catch (e) {}
-
-    try {
-        const _createElement = Document.prototype.createElement;
-        Object.defineProperty(Document.prototype, 'createElement', {
-            value: function (tagName, options) {
-                if (isIframeTagName(tagName)) {
-                    throw new Error(iframeBlockedMessage);
-                }
-                if (String(tagName).toLowerCase() === 'input' && options && isFileTypeValue(String(options.type))) {
-                    throw new Error(fileInputBlockedMessage);
-                }
-                return _createElement.call(this, tagName, options);
-            },
-            writable: false,
-            configurable: false,
-        });
-    } catch (e) {}
-
-    try {
-        const _createElementNS = Document.prototype.createElementNS;
-        if (_createElementNS) {
-            Object.defineProperty(Document.prototype, 'createElementNS', {
-                value: function (ns, tagName, options) {
-                    if (isIframeTagName(tagName)) {
-                        throw new Error(iframeBlockedMessage);
-                    }
-                    if (String(tagName).toLowerCase() === 'input' && options && isFileTypeValue(String(options.type))) {
-                        throw new Error(fileInputBlockedMessage);
-                    }
-                    return _createElementNS.call(this, ns, tagName, options);
-                },
-                writable: false,
-                configurable: false,
-            });
-        }
-    } catch (e) {}
-
-    try {
-        const _cloneNode = Node.prototype.cloneNode;
-        Object.defineProperty(Node.prototype, 'cloneNode', {
-            value: function (deep) {
-                if (isFileInputElement(this) || isIframeElement(this)) {
-                    throw new Error(isIframeElement(this) ? iframeBlockedMessage : fileInputBlockedMessage);
-                }
-                if (deep && this && this.querySelector) {
-                    const forbiddenNodes = this.querySelectorAll('input[type="file"], input[type=file], input[type="FILE"], input[type=FILE], iframe');
-                    if (forbiddenNodes && forbiddenNodes.length) {
-                        throw new Error(forbiddenNodes[0] && isIframeElement(forbiddenNodes[0]) ? iframeBlockedMessage : fileInputBlockedMessage);
-                    }
-                }
-                return _cloneNode.call(this, deep);
-            },
-            writable: false,
-            configurable: false,
-        });
-    } catch (e) {}
-
-    try {
-        const _appendChild = Node.prototype.appendChild;
-        Object.defineProperty(Node.prototype, 'appendChild', {
-            value: function (node) {
-                if (isFileInputElement(node) || isIframeElement(node)) {
-                    throw new Error(isIframeElement(node) ? iframeBlockedMessage : fileInputBlockedMessage);
-                }
-                return _appendChild.call(this, node);
-            },
-            writable: false,
-            configurable: false,
-        });
-    } catch (e) {}
-
-    try {
-        const _insertBefore = Node.prototype.insertBefore;
-        Object.defineProperty(Node.prototype, 'insertBefore', {
-            value: function (node, refNode) {
-                if (isFileInputElement(node) || isIframeElement(node)) {
-                    throw new Error(isIframeElement(node) ? iframeBlockedMessage : fileInputBlockedMessage);
-                }
-                return _insertBefore.call(this, node, refNode);
-            },
-            writable: false,
-            configurable: false,
-        });
-    } catch (e) {}
-
-    try {
-        const _replaceChild = Node.prototype.replaceChild;
-        Object.defineProperty(Node.prototype, 'replaceChild', {
-            value: function (newChild, oldChild) {
-                if (isFileInputElement(newChild) || isIframeElement(newChild)) {
-                    throw new Error(isIframeElement(newChild) ? iframeBlockedMessage : fileInputBlockedMessage);
-                }
-                return _replaceChild.call(this, newChild, oldChild);
-            },
-            writable: false,
-            configurable: false,
-        });
-    } catch (e) {}
-
-    try {
-        const descOuter = Object.getOwnPropertyDescriptor(Element.prototype, 'outerHTML');
-        if (descOuter && descOuter.set) {
-            Object.defineProperty(Element.prototype, 'outerHTML', {
-                get: descOuter.get,
-                set: function (html) {
-                    if (isFileInputHtml(html) || hasIframeHtml(html)) {
-                        throw new Error(hasIframeHtml(html) ? iframeBlockedMessage : fileInputBlockedMessage);
-                    }
-                    return descOuter.set.call(this, html);
-                },
-                configurable: false,
-                enumerable: descOuter.enumerable,
-            });
-        }
-    } catch (e) {}
-
-    try {
-        const desc = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
-        if (desc && desc.set) {
-            Object.defineProperty(Element.prototype, 'innerHTML', {
-                get: desc.get,
-                set: function (html) {
-                    if (isFileInputHtml(html) || hasIframeHtml(html)) {
-                        throw new Error(hasIframeHtml(html) ? iframeBlockedMessage : fileInputBlockedMessage);
-                    }
-                    return desc.set.call(this, html);
-                },
-                configurable: false,
-                enumerable: desc.enumerable,
-            });
-        }
-    } catch (e) {}
-
-    try {
-        const _insertAdjacentHTML = Element.prototype.insertAdjacentHTML;
-        Object.defineProperty(Element.prototype, 'insertAdjacentHTML', {
-            value: function (position, text) {
-                if (isFileInputHtml(text) || hasIframeHtml(text)) {
-                    throw new Error(hasIframeHtml(text) ? iframeBlockedMessage : fileInputBlockedMessage);
-                }
-                return _insertAdjacentHTML.call(this, position, text);
-            },
-            writable: false,
-            configurable: false,
-        });
-    } catch (e) {}
-
-    try {
-        if (typeof Range !== 'undefined' && Range.prototype && Range.prototype.createContextualFragment) {
-            const _createCF = Range.prototype.createContextualFragment;
-            Object.defineProperty(Range.prototype, 'createContextualFragment', {
-                value: function (html) {
-                    if (isFileInputHtml(html) || hasIframeHtml(html)) {
-                        throw new Error(hasIframeHtml(html) ? iframeBlockedMessage : fileInputBlockedMessage);
-                    }
-                    return _createCF.call(this, html);
-                },
-                writable: false,
-                configurable: false,
-            });
-        }
-    } catch (e) {}
-
-    try {
-        if (typeof DOMParser !== 'undefined' && DOMParser.prototype && DOMParser.prototype.parseFromString) {
-            const _parse = DOMParser.prototype.parseFromString;
-            Object.defineProperty(DOMParser.prototype, 'parseFromString', {
-                value: function (str, type) {
-                    if (isFileInputHtml(str) || hasIframeHtml(str)) {
-                        throw new Error(hasIframeHtml(str) ? iframeBlockedMessage : fileInputBlockedMessage);
-                    }
-                    return _parse.call(this, str, type);
-                },
-                writable: false,
-                configurable: false,
-            });
-        }
-    } catch (e) {}
 
     try {
         const observer = new MutationObserver((mutations) => {
@@ -516,17 +145,6 @@ window.lockAPI = (api, parent) => {
             }
         });
         observer.observe(document.documentElement || document, { childList: true, subtree: true });
-
-        setInterval(() => {
-            try {
-                const inputs = document.querySelectorAll('input, iframe');
-                for (const candidate of Array.from(inputs)) {
-                    if (isFileInputElement(candidate) || isIframeElement(candidate)) {
-                        candidate.remove();
-                    }
-                }
-            } catch (e) {}
-        }, 500);
     } catch (e) {}
 })();
 window.lockAPI("showOpenFilePicker", window);
@@ -537,6 +155,9 @@ window.lockAPI("localStorage", window);
 window.lockAPI("sessionStorage", window);
 window.lockAPI("caches", window);
 window.lockAPI("cookie", document);
+window.lockAPI('write', document);
+window.lockAPI('writeln', document);
+
 let createRequestId;
 (function () {
     let __goldenbodyRequestCounter = 0;
@@ -803,6 +424,24 @@ window.__goldenbodyAPI = {
         });
     },
 
+    getUserStorageUsage: async () => {
+        let requestId = createRequestId();
+        window.parent.postMessage({getUserStorageUsage: true, requestId}, '*');
+        return new Promise((resolve, reject) => {
+            const handleMessage = createRequestMessageHandler(requestId, resolve, reject);
+            window.addEventListener('message', handleMessage);
+        });
+    },
+
+    repairQuotaCache: async () => {
+        let requestId = createRequestId();
+        window.parent.postMessage({repairQuotaCache: true, requestId}, '*');
+        return new Promise((resolve, reject) => {
+            const handleMessage = createRequestMessageHandler(requestId, resolve, reject);
+            window.addEventListener('message', handleMessage);
+        });
+    },
+
     showOpenFilePicker: async (options = {}) => {
         let requestId = createRequestId();
         window.parent.postMessage({showOpenFilePicker: true, options, requestId}, '*');
@@ -928,6 +567,15 @@ window.__goldenbodyAPI = {
     getAvailableAppsToLaunch: async () => {
         let requestId = createRequestId();
         window.parent.postMessage({getAvailableAppsToLaunch: true, requestId}, '*');
+        return new Promise((resolve, reject) => {
+            const handleMessage = createRequestMessageHandler(requestId, resolve, reject);
+            window.addEventListener('message', handleMessage);
+        });
+    },
+
+    getRuntimeOrigin: async () => {
+        let requestId = createRequestId();
+        window.parent.postMessage({getRuntimeOrigin: true, requestId}, '*');
         return new Promise((resolve, reject) => {
             const handleMessage = createRequestMessageHandler(requestId, resolve, reject);
             window.addEventListener('message', handleMessage);
@@ -1111,3 +759,4 @@ __goldenbodyAPI.setDragstripHeight = (options = {}) => {
     __dragstripHeight = Number.isFinite(options.percent) ? (window.innerHeight * options.percent) / 100 : options.px;
 };
 window.userPickedFileHandle = new __goldenbodyAPI.FShandle({path: window.__path__, key: window.__filehandle__});
+})();

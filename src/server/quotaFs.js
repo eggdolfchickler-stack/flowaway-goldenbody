@@ -2,9 +2,9 @@ const fs = require("fs");
 const fsp = require("fs/promises");
 const path = require("path");
 const { pipeline } = require("stream/promises");
-const { Transform } = require("stream");
+const crypto = require("crypto");
 
-const { getUserUsage, getUserQuotaBytes } = require("./storageQuota");
+const { getUserUsage, getUserQuotaBytes, adjustUserUsage, setUserUsage, readUserAuth, populateCache } = require("./storageQuota");
 
 const userLocks = new Map();
 const MIN_ENTRY_SIZE_BYTES = 4 * 1024;
@@ -15,6 +15,39 @@ function getEntryDiskSizeBytes(size) {
     return MIN_ENTRY_SIZE_BYTES;
   }
   return numeric + MIN_ENTRY_SIZE_BYTES;
+}
+
+
+async function calculateSize(inputPath) {
+  const stats = await fsp.stat(inputPath);
+
+  // If input is a file, return its size plus minimum entry size.
+  if (stats.isFile()) {
+    return stats.size + MIN_ENTRY_SIZE_BYTES;
+  }
+
+  if (!stats.isDirectory()) {
+    return MIN_ENTRY_SIZE_BYTES;
+  }
+
+  const entries = await fsp.readdir(inputPath);
+
+  let totalSize = MIN_ENTRY_SIZE_BYTES;
+
+  // Process entries in batches of 32.
+  for (let i = 0; i < entries.length; i += 32) {
+    const batch = entries.slice(i, i + 32);
+
+    const sizes = await Promise.all(
+      batch.map(entry =>
+        calculateSize(path.join(inputPath, entry))
+      )
+    );
+
+    totalSize += sizes.reduce((sum, size) => sum + size, 0);
+  }
+
+  return totalSize;
 }
 
 function withUserLock(username, fn) {
@@ -39,6 +72,28 @@ function withUserLock(username, fn) {
   return next;
 }
 
+const writeLocks = new Map();
+function withWriteLock(filePath, fn) {
+  const prev = writeLocks.get(filePath) || Promise.resolve();
+
+  const next = prev.then(fn, fn);
+
+  // Store a settled-safe promise so failed operations
+  // don't break subsequent operations.
+  const queued = next.catch(() => {});
+
+  writeLocks.set(filePath, queued);
+
+  // Only remove the lock if this is still the latest
+  // operation queued for this user.
+  queued.finally(() => {
+    if (writeLocks.get(filePath) === queued) {
+      writeLocks.delete(filePath);
+    }
+  });
+
+  return next;
+}
 
 async function exists(fullPath) {
   try {
@@ -49,259 +104,304 @@ async function exists(fullPath) {
   }
 }
 
-function getByteLength(value) {
-  return Buffer.isBuffer(value) ? value.length : Buffer.byteLength(String(value), "utf8");
-}
-
-async function getPathSizeBytes(target) {
-  let stat;
-
-  try {
-    stat = await fsp.lstat(target);
-  } catch {
-    return 0;
-  }
-
-  if (stat.isFile()) {
-    return getEntryDiskSizeBytes(stat.size);
-  }
-
-  if (stat.isDirectory()) {
-    let total = MIN_ENTRY_SIZE_BYTES;
-
-    const entries = await fsp.readdir(target, {
-      withFileTypes: true,
-    });
-
-    for (const entry of entries) {
-      const fullPath = path.join(target, entry.name);
-      total += await getPathSizeBytes(fullPath);
-    }
-
-    return total;
-  }
-
-  return 0;
-}
-
 function createQuotaError(message) {
   const err = new Error(message);
   err.code = "QUOTA_EXCEEDED";
   return err;
 }
 
-async function writeFileWithQuota(username, userRoot, filePath, rawBody, replace) {
-  const isStream = rawBody && typeof rawBody.pipe === "function";
+function assertQuotaError(username, userRoot, addedSize) {
+  if ((getUserUsage(username)) + addedSize > (getUserQuotaBytes(username))) throw createQuotaError("Storage Exceeded");
+}
 
-  if (isStream) {
-    let oldSize = 0;
-    let existed = false;
+function reserveQuota(username, userRoot, bytes) {
+  adjustUserUsage(username, userRoot, bytes);
 
-    try {
-      const st = await fsp.stat(filePath);
-      if (st.isFile()) {
-        oldSize = st.size;
-        existed = true;
-      }
-    } catch {
-      oldSize = 0;
-      existed = false;
-    }
+  try {
+    assertQuotaError(username, userRoot, 0);
+  } catch (err) {
+    adjustUserUsage(username, userRoot, -bytes);
+    throw err;
+  }
+}
 
-    const previousDiskSize = existed
-      ? getEntryDiskSizeBytes(oldSize)
-      : 0;
+async function writeFileWithQuotaUnlocked(username, userRoot, filePath, rawBody, replace) {
+  // prevent extra quota usage if a potential bug is exploited
+  assertQuotaError(username, userRoot, 0);
+  const exist = await exists(filePath);
+  const oldSize = exist ? await calculateSize(filePath) : 0;
+  await withUserLock(username, async () => await createDirectoryWithQuota(username, userRoot, path.join(userRoot, '.write-temp')));
+  const tempPath = path.join(userRoot, '.write-temp', crypto.randomUUID());
+  const handle = await fsp.open(tempPath, 'wx');
 
-    await createDirectoryWithQuota(
-      username,
-      userRoot,
-      path.dirname(filePath)
-    );
-
-    const used = await getUserUsage(username, userRoot);
-    const quota = await getUserQuotaBytes(userRoot);
-    if (quota < used) {
-      throw createQuotaError("Storage Exceeded: cannot write file");
-    }
-    const output = fs.createWriteStream(filePath, { flags: replace ? "w" : "a" });
-    let written = 0;
-
-    const quotaGuard = new Transform({
-      transform(chunk, encoding, callback) {
-        const nextWritten = written + getByteLength(chunk);
-        const projectedSize = replace ? nextWritten : oldSize + nextWritten;
-        const projectedDiskSize = getEntryDiskSizeBytes(projectedSize);
-        const delta = projectedDiskSize - previousDiskSize;
-
-        if (used + delta > quota) {
-          callback(createQuotaError("Storage Exceeded: cannot write file"));
-          return;
-        }
-
-        written = nextWritten;
-        callback(null, chunk);
-      },
+  try {
+    await withUserLock(username, async () => {
+      reserveQuota(username, userRoot, MIN_ENTRY_SIZE_BYTES);
     });
-
-    try {
-      await pipeline(rawBody, quotaGuard, output);
-    } catch (err) {
-      if (!replace && existed) {
-        await fsp.truncate(filePath, oldSize).catch(() => {});
-      }
-      throw err;
-    }
-    return;
-  }
-
-  let oldSize = 0;
-  let existed = false;
-
+  } catch (err) {
+    await handle.close();
+    await fsp.unlink(tempPath).catch(() => {});
+    throw err;
+  }  
+  let writtenSize = 0;
+  let renamed = false;
   try {
-    const st = await fsp.stat(filePath);
-
-    if (st.isFile()) {
-      oldSize = st.size;
-      existed = true;
+    for await (const chunk of rawBody) {
+      await withUserLock(username, async () => {
+        reserveQuota(username, userRoot, chunk.length);
+      });
+      await handle.writeFile(chunk);
+      writtenSize += chunk.length;
     }
-  } catch {
-    oldSize = 0;
-    existed = false;
-  }
-
-  const byteLength = getByteLength(rawBody);
-  const nextSize = existed ? (replace ? byteLength : oldSize + byteLength) : byteLength;
-
-  const previousSize = getEntryDiskSizeBytes(oldSize);
-  const nextDiskSize = getEntryDiskSizeBytes(nextSize);
-
-  // Existing-file writes consume quota only by the net growth from the previous
-  // stored size. Replacing a file with the same or smaller payload must not add
-  // usage, and an append only counts the new bytes.
-  const delta = existed ? nextDiskSize - previousSize : nextDiskSize;
-
-  await createDirectoryWithQuota(username, userRoot, path.dirname(filePath));
-
-  const used = await getUserUsage(username, userRoot);
-  const quota = await getUserQuotaBytes(userRoot);
-
-  if (delta > 0 && used + delta > quota) {
-    throw createQuotaError("Storage Exceeded: cannot write file");
-  }
-
-  await fsp.writeFile(filePath, rawBody, {
-    flag: replace ? "w" : "a",
-  });
-
-}
-
-async function finalizeDownloadWithQuota(username, userRoot, tmpPath, destCandidate) {
-  const quota = await getUserQuotaBytes(userRoot);
-  const currentUsage = await getUserUsage(username, userRoot);
-
-  const pendingSize = (await fsp.stat(tmpPath).catch(() => ({ size: 0 }))).size;
-
-  const existingStat = await fsp
-    .stat(destCandidate)
-    .catch(() => null);
-
-  const destinationExists = !!existingStat && existingStat.isFile();
-
-  const existingDiskSize = destinationExists
-    ? getEntryDiskSizeBytes(existingStat.size)
-    : 0;
-
-  const nextDiskSize = getEntryDiskSizeBytes(pendingSize);
-
-  const delta = destinationExists
-    ? nextDiskSize - existingDiskSize
-    : nextDiskSize;
-
-  if (delta > 0 && currentUsage + delta > quota) {
-    await fsp.unlink(tmpPath).catch(() => {});
-
-    throw createQuotaError("Storage Exceeded: cannot download this file");
-  }
-
-  try {
-    await fsp.rename(tmpPath, destCandidate);
+    if (replace) {
+      await withUserLock(username, async () => {
+        await fsp.rename(tempPath, filePath);
+        renamed = true;
+        if (exist) {
+          adjustUserUsage(username, userRoot, -oldSize);
+        }
+      });
+    }
+    else {
+      await withUserLock(username, async () => {
+        await pipeline(fs.createReadStream(tempPath), fs.createWriteStream(filePath, { flags: 'a' }));
+        await fsp.unlink(tempPath);
+        adjustUserUsage(username, userRoot, -MIN_ENTRY_SIZE_BYTES);
+      });
+    }
   } catch (e) {
-    try {
-      await fsp.copyFile(tmpPath, destCandidate);
-      await fsp.unlink(tmpPath);
-    } catch (copyErr) {
-      throw copyErr;
-    }
+    // may or may not transfer into recalc
+    await withUserLock(username, async () => {
+      if (!renamed) {
+        await fsp.unlink(tempPath).catch(() => {});
+      }
+      const actualUsage = (await calculateSize(userRoot)) - MIN_ENTRY_SIZE_BYTES;
+      setUserUsage(username, userRoot, actualUsage);
+    });
+    throw e;
   }
-
-  return pendingSize;
+  finally {
+    await handle.close();
+  }
 }
+
+async function writeFileWithQuota(username, userRoot, filePath, rawBody, replace) {
+  return await withWriteLock(filePath, async () => writeFileWithQuotaUnlocked(username, userRoot, filePath, rawBody, replace));
+}
+
 
 async function createDirectoryWithQuota(username, userRoot, dirPath) {
+  // this function is user-locked by its caller
   if (await exists(dirPath)) {
     return false;
   }
-
-  const parentDir = path.dirname(dirPath);
-  const relative = path.relative(userRoot, parentDir);
-
-  if (relative && relative !== ".") {
-    const segments = relative.split(path.sep);
-    let current = userRoot;
-
-    for (const segment of segments) {
-      current = path.join(current, segment);
-
-      await createDirectoryWithQuota(username, userRoot, current);
-    }
+  // Find all missing directories between userRoot and dirPath.
+  const missingDirectories = [];
+  let current = dirPath;
+  while (current !== userRoot && !(await exists(current))) {
+    missingDirectories.push(current);
+    current = path.dirname(current);
   }
-
-  // Check again after creating parents.
-  if (await exists(dirPath)) {
+  // Ensure the user root exists.
+  if (!(await exists(userRoot))) {
+    throw new Error("User root directory does not exist");
+  }
+  if (missingDirectories.length === 0) {
     return false;
   }
-
-  const dirSize = getEntryDiskSizeBytes(0);
-  const currentUsage = await getUserUsage(username, userRoot);
-  const quota = await getUserQuotaBytes(userRoot);
-
-  if (currentUsage + dirSize > quota) {
-    throw createQuotaError("Storage Exceeded: cannot create folder");
-  }
-
-  await fsp.mkdir(dirPath);
-
+  // Calculate quota required for all missing directories.
+  const dirSize = missingDirectories.length * getEntryDiskSizeBytes(0);
+  reserveQuota(username, userRoot, dirSize);
+  // Create all missing directories in one operation.
+  await fsp.mkdir(dirPath, { recursive: true });
   return true;
 }
 
-async function deletePathWithQuota(username, userRoot, targetPath) {
-  await fsp.rm(targetPath, {
-    recursive: true,
-    force: true,
-  });
+async function copyPathWithQuota(username, userRoot, src, dest) {
+  // this function is user-locked by its caller
+  const prediction = await calculateSize(src);
+  reserveQuota(username, userRoot, prediction);
+  await fsp.cp(src, dest, { recursive: true });
+  const actual = await calculateSize(dest);
+  adjustUserUsage(username, userRoot, actual - prediction);
 }
 
-async function copyPathWithQuota(username, userRoot, src, dest) {
-  const srcSize = await getPathSizeBytes(src);
-  const quota = await getUserQuotaBytes(userRoot);
-  const currentUsed = await getUserUsage(username, userRoot);
-  if (currentUsed + srcSize > quota) {
-    throw createQuotaError(`Storage Exceeded: cannot paste "${path.basename(src)}"`);
+async function deletePathWithQuota(username, userRoot, dest) {
+  // this function is user-locked by its caller
+  try {
+    await fsp.rm(dest, { recursive: true, force: true });
+  } finally {
+    setUserUsage(username, userRoot, (await calculateSize(userRoot)) - MIN_ENTRY_SIZE_BYTES);
+  }
+}
+
+/*
+-------------------------------------------------------
+quota repair, get current usage, auth user
+-------------------------------------------------------
+*/
+
+async function authenticateUser(username, token) {
+  if (typeof username !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(username)) {
+    return false;
+  }
+  if (typeof token !== "string" || !token) return false;
+
+  try {
+    const userRoot = getUserRootPath(username);
+    const { authObj } = await readUserAuth(userRoot);
+    const expires = Number(authObj.authTokenExpires);
+
+    return typeof authObj.authToken === "string" &&
+      authObj.authToken === token &&
+      Number.isFinite(expires) && expires > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+const USER_DATA_ROOT = path.resolve(__dirname, "zmcdfiles");
+
+function getUserRootPath(username) {
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(username)) {
+    const err = new Error("Invalid username");
+    err.code = "INVALID_USERNAME";
+    throw err;
   }
 
-  await fsp.cp(src, dest, {
-    recursive: true,
-    force: false,
-  });
+  const shard = crypto.createHash("sha256").update(username).digest("hex").slice(0, 3);
+  return path.join(USER_DATA_ROOT, shard, username, "root");
+}
 
-  return currentUsed + srcSize;
+function setQuotaCorsHeaders(res) {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Username");
+}
+
+function sendQuotaJson(res, status, payload) {
+  if (res.headersSent) return;
+  res.writeHead(status, { "Content-Type": "application/json" });
+  res.end(JSON.stringify(payload));
+}
+
+function getRequestCredentials(req) {
+  const username = String(req.headers?.["x-username"] || "");
+  const authorization = req.headers?.authorization || req.headers?.Authorization || "";
+  const token = typeof authorization === "string" && authorization.startsWith("Bearer ")
+    ? authorization.slice(7)
+    : "";
+
+  return { username, token };
+}
+
+async function authorizeQuotaRequest(req, res) {
+  const { username, token } = getRequestCredentials(req);
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(username)) {
+    sendQuotaJson(res, 400, {
+      error: "Missing or invalid username",
+      errorCode: "FS_INVALID_REQUEST",
+    });
+    return null;
+  }
+
+  if (!(await authenticateUser(username, token))) {
+    sendQuotaJson(res, 401, {
+      error: "unauthorized",
+      errorCode: "FS_UNAUTHORIZED",
+    });
+    return null;
+  }
+
+  return username;
+}
+
+function handleQuotaPreflightOrMethod(req, res) {
+  setQuotaCorsHeaders(res);
+  if (req.method === "OPTIONS") {
+    res.writeHead(204);
+    res.end();
+    return true;
+  }
+  if (req.method !== "GET" && req.method !== "POST") {
+    res.setHeader("Allow", "GET, POST, OPTIONS");
+    sendQuotaJson(res, 405, {
+      error: "Method not allowed",
+      errorCode: "FS_INVALID_REQUEST",
+    });
+    return true;
+  }
+  return false;
+}
+
+async function handleGetCurrentUsedStorage(req, res) {
+  if (handleQuotaPreflightOrMethod(req, res)) return;
+
+  try {
+    const username = await authorizeQuotaRequest(req, res);
+    if (!username) return;
+
+    const userRoot = getUserRootPath(username);
+    const usage = await withUserLock(username, async () => {
+      await populateCache(username, userRoot);
+      return {
+        usedSpace: getUserUsage(username),
+        quotaBytes: getUserQuotaBytes(username),
+      };
+    });
+
+    return sendQuotaJson(res, 200, {
+      success: true,
+      ...usage,
+      maxSpaceGB: usage.quotaBytes / (1024 ** 3),
+    });
+  } catch (err) {
+    console.error("Failed to get storage usage:", err);
+    return sendQuotaJson(res, 500, {
+      error: "Failed to get storage usage",
+      errorCode: "FS_UNKNOWN_ERROR",
+    });
+  }
+}
+
+async function handleRepairQuota(req, res) {
+  if (handleQuotaPreflightOrMethod(req, res)) return;
+
+  try {
+    const username = await authorizeQuotaRequest(req, res);
+    if (!username) return;
+
+    const userRoot = getUserRootPath(username);
+    const usedSpace = await withUserLock(username, async () => {
+      await populateCache(username, userRoot);
+      const actualUsage = await calculateSize(userRoot) - MIN_ENTRY_SIZE_BYTES;
+      const safeUsage = Math.max(0, actualUsage);
+      setUserUsage(username, userRoot, safeUsage);
+      return safeUsage;
+    });
+
+    const usage = getUserQuotaBytes(username);
+    return sendQuotaJson(res, 200, {
+      success: true,
+      usedSpace,
+      quotaBytes: usage,
+      maxSpaceGB: usage / (1024 ** 3),
+    });
+  } catch (err) {
+    console.error("Failed to repair storage quota:", err);
+    return sendQuotaJson(res, 500, {
+      error: "Failed to repair storage quota",
+      errorCode: "FS_UNKNOWN_ERROR",
+    });
+  }
 }
 
 module.exports = {
   withUserLock,
   writeFileWithQuota,
-  finalizeDownloadWithQuota,
   createDirectoryWithQuota,
   deletePathWithQuota,
   copyPathWithQuota,
+  handleRepairQuota,
+  handleGetCurrentUsedStorage
 };

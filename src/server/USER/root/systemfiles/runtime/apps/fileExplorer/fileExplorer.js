@@ -471,7 +471,7 @@ window.fileExplorer = async function (path = '/', posX = 50, posY = 50) {
   }
 
   // --- ELEMENTS ---
-  let isDark = !!(window.protectedGlobals && window.protectedGlobals.data.dark);
+  let isDark = !!(window.protectedGlobals.data.dark);
   let sidebar = null;
   let topbar = null;
   let breadcrumbs = null;
@@ -485,11 +485,13 @@ window.fileExplorer = async function (path = '/', posX = 50, posY = 50) {
   let statusDiv = null;
   let refreshBtn = null;
   let uploadBtn = null;
+  let downloadBtn = null;
   let homeBtn = null;
   let trashBtn = null;
   let emptyTrashBtn = null;
   let createFolderBtn = null;
   let createFileBtn = null;
+  let recalculateStorageBtn = null;
   const container = document.createElement("div");
   container.style.display = "flex";
   container.style.height = "100%";
@@ -522,6 +524,8 @@ const ICONS = {
 
   upload: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6"> <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-9L12 3m0 0 4.5 4.5M12 3v13.5" /> </svg>`,
 
+  download: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6"> <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-6L12 15m0 0 4.5-4.5M12 15V3" /> </svg>`,
+
   home: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6"> <path stroke-linecap="round" stroke-linejoin="round" d="m2.25 12 8.954-8.955c.44-.439 1.152-.439 1.591 0L21.75 12M4.5 9.75v10.125c0 .621.504 1.125 1.125 1.125H9.75v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21h4.125c.621 0 1.125-.504 1.125-1.125V9.75M8.25 21h8.25" /> </svg>`,
 
   trash: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6"> <path stroke-linecap="round" stroke-linejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0" /> </svg>`,
@@ -535,6 +539,14 @@ const ICONS = {
 
   chev: `
     <path d="m9 18 6-6-6-6"/>
+  `,
+
+  sortAsc: `
+    <path d="m7 15 5-5 5 5"/>
+  `,
+
+  sortDesc: `
+    <path d="m7 9 5 5 5-5"/>
   `,
 
   list: `
@@ -611,6 +623,13 @@ function makeIcon(type, size = 16) {
   styleSidebarButton(uploadBtn);
   sidebar.appendChild(uploadBtn);
 
+  downloadBtn = document.createElement("button");
+  downloadBtn.innerHTML = '';
+  downloadBtn.appendChild(makeIcon('download',16));
+  downloadBtn.appendChild(document.createTextNode('Download'));
+  styleSidebarButton(downloadBtn);
+  sidebar.appendChild(downloadBtn);
+
   homeBtn = document.createElement("button");
   homeBtn.innerHTML = '';
   homeBtn.appendChild(makeIcon('home',16));
@@ -632,6 +651,13 @@ function makeIcon(type, size = 16) {
   emptyTrashBtn.style.display = "none";
   styleSidebarButton(emptyTrashBtn);
   sidebar.appendChild(emptyTrashBtn);
+
+  recalculateStorageBtn = document.createElement("button");
+  recalculateStorageBtn.innerHTML = '';
+  recalculateStorageBtn.appendChild(makeIcon('refresh',16));
+  recalculateStorageBtn.appendChild(document.createTextNode('Recalculate Storage'));
+  styleSidebarButton(recalculateStorageBtn);
+  sidebar.appendChild(recalculateStorageBtn);
 
   const fileInput = document.createElement("input");
   fileInput.type = "file";
@@ -773,7 +799,7 @@ function makeIcon(type, size = 16) {
   }
 
   function applyExplorerTheme() {
-    isDark = !!(window.protectedGlobals && window.protectedGlobals.data.dark);
+    isDark = !!(window.protectedGlobals.data.dark);
     root.style.color = isDark ? "#e6eef8" : "#111";
     root.style.background = isDark ? "#0f172a" : "#ffffff";
     if (sidebar) {
@@ -821,7 +847,7 @@ function makeIcon(type, size = 16) {
       contextMenu.style.color = isDark ? "#e6eef8" : "#111";
       contextMenu.style.boxShadow = isDark ? "0 8px 30px rgba(0,0,0,0.6)" : "0 8px 20px rgba(0,0,0,0.08)";
     }
-    [refreshBtn, uploadBtn, homeBtn, trashBtn, emptyTrashBtn, createFolderBtn, createFileBtn].forEach(styleSidebarButton);
+    [refreshBtn, uploadBtn, downloadBtn, homeBtn, trashBtn, emptyTrashBtn, createFolderBtn, createFileBtn, recalculateStorageBtn].forEach(styleSidebarButton);
     // Apply theme to search inputs if they exist
     if (currentDirSearchInput) {
       currentDirSearchInput.style.border = isDark ? "1px solid rgba(255,255,255,0.12)" : "1px solid rgba(0,0,0,0.08)";
@@ -876,10 +902,10 @@ function makeIcon(type, size = 16) {
   controls.style.gap = "8px";
   controls.style.alignItems = "center";
   controls.style.flex = "0 0 auto";
-  controls.style.background = window.protectedGlobals && window.protectedGlobals.data.dark ? 'rgba(255,255,255,0.04)' : '#f3f4f6';
+  controls.style.background = window.protectedGlobals.data.dark ? 'rgba(255,255,255,0.04)' : '#f3f4f6';
   controls.style.padding = '6px';
   controls.style.borderRadius = '10px';
-  controls.style.boxShadow = window.protectedGlobals && window.protectedGlobals.data.dark ? 'none' : 'inset 0 1px 0 rgba(255,255,255,0.6)';
+  controls.style.boxShadow = window.protectedGlobals.data.dark ? 'none' : 'inset 0 1px 0 rgba(255,255,255,0.6)';
 
   sortSelect = document.createElement("select");
   [
@@ -907,11 +933,15 @@ function makeIcon(type, size = 16) {
   sortSelect.style.fontSize = '13px';
 
   sortOrderBtn = document.createElement("button");
-  sortOrderBtn.textContent = profile.sortOrder === "asc" ? "↑" : "↓";
-  sortOrderBtn.title = "Toggle sort order";
+  function updateSortOrderIcon() {
+    sortOrderBtn.innerHTML = '';
+    sortOrderBtn.appendChild(makeIcon(profile.sortOrder === "asc" ? 'sortAsc' : 'sortDesc', 14));
+    sortOrderBtn.title = profile.sortOrder === "asc" ? "Ascending sort order" : "Descending sort order";
+  }
+  updateSortOrderIcon();
   sortOrderBtn.onclick = () => {
     profile.sortOrder = profile.sortOrder === "asc" ? "desc" : "asc";
-    sortOrderBtn.textContent = profile.sortOrder === "asc" ? "↑" : "↓";
+    updateSortOrderIcon();
     window.protectedGlobals.WriteFile("/systemfiles/runtime/apps/fileExplorer/profileData/profile.json", JSON.stringify(profile), { text: true });
     render();
   };
@@ -1092,12 +1122,23 @@ function makeIcon(type, size = 16) {
     }
 
     globalSearchTimeout = setTimeout(async () => {
+      autocompleteHints.innerHTML = "";
+      const loading = document.createElement("div");
+      loading.textContent = "Loading...";
+      loading.style.padding = "8px 10px";
+      autocompleteHints.appendChild(loading);
+      autocompleteHints.style.display = "block";
       try {
         const data = await window.protectedGlobals.filePost({ initFE: true });
-        if (!data || !data.tree) return;
+        if (!data?.tree) {
+          autocompleteHints.style.display = "none";
+          return;
+        }
         treeData = data.tree;
         window.protectedGlobals.annotateTreeWithPaths(treeData);
       } catch (err) {
+        autocompleteHints.style.display = "none";
+        autocompleteHints.innerHTML = "";
         console.warn("File Explorer global search tree load failed", err);
         return;
       }
@@ -1164,7 +1205,7 @@ function makeIcon(type, size = 16) {
       });
       
       autocompleteHints.style.display = "block";
-    }, 1000); // debounce for 1000ms
+    }, 300); // debounce for 300ms
   });
 
   // Handle Enter key on global search
@@ -1173,8 +1214,23 @@ function makeIcon(type, size = 16) {
       const query = globalSearchInput.value;
       if (!query) return;
 
-      const data = await window.protectedGlobals.filePost({ initFE: true }).catch(() => null);
-      if (!data || !data.tree) return;
+      const loading = document.createElement("div");
+      loading.textContent = "Loading...";
+      loading.style.padding = "8px 10px";
+      autocompleteHints.replaceChildren(loading);
+      autocompleteHints.style.display = "block";
+
+      let data;
+      try {
+        data = await window.protectedGlobals.filePost({ initFE: true });
+      } catch {
+        data = null;
+      } finally {
+        autocompleteHints.style.display = "none";
+        autocompleteHints.replaceChildren();
+      }
+
+      if (!data?.tree) return;
       treeData = data.tree;
       window.protectedGlobals.annotateTreeWithPaths(treeData);
 
@@ -1311,7 +1367,7 @@ function makeIcon(type, size = 16) {
     return entry?.type === "folder" || entry?.isFolder === true || entry?.folder === true;
   }
 
-  async function refreshCurrentFolder(options = {}) {
+  async function refreshCurrentFolder(options = { force: false }) {
     return withOperationStatus("Loading folder...", async () => {
       const apiPath = getCurrentFolderApiPath();
       const files = await window.protectedGlobals.ReadFolder(apiPath, {
@@ -1323,7 +1379,7 @@ function makeIcon(type, size = 16) {
       initalized = true;
       render(options);
       return currentEntries;
-    }, "All Files Loaded.", { noUpdate: true });
+    }, "All Files Loaded.", { noUpdate: !options.force });
   }
 
   async function onlyLoadFolder(path) {
@@ -1404,28 +1460,20 @@ function makeIcon(type, size = 16) {
   // Update the storage display element in the sidebar.
   async function updateStorageDisplay() {
     try {
+      const usage = await window.protectedGlobals.getUserStorageUsage();
+      if (usage?.error) throw new Error(usage.error);
 
-      async function calculateFolderUsage(folderPath) {
-        const entries = await window.protectedGlobals.ReadFolder(folderPath, {
-          detail: true,
-          directoryDetail: true,
-        }).catch(() => []);
+      const used = Number(usage.usedSpace);
+      const quotaBytes = Number(usage.quotaBytes);
+      const maxSpaceGB = Number(usage.maxSpaceGB);
 
-        let total = 0;
-        for (const entry of Array.isArray(entries) ? entries : []) {
-          const sizeOnDisk = Number(entry?.sizeOnDisk);
-          if (Number.isFinite(sizeOnDisk) && sizeOnDisk > 0) {
-            total += sizeOnDisk;
-          } else {
-            const size = Number(entry?.size) || 0;
-            total += getEntryOnDiskSize(size);
-          }
-        }
-        return total;
+      if (Number.isFinite(used) && Number.isFinite(quotaBytes)) {
+        storageDiv.textContent = `Storage used: ${formatSize(used)} / ${formatSize(quotaBytes)}`;
+      } else if (Number.isFinite(used) && Number.isFinite(maxSpaceGB)) {
+        storageDiv.textContent = `Storage used: ${formatSize(used)} / ${maxSpaceGB} GB`;
+      } else {
+        storageDiv.textContent = "Storage used: —";
       }
-
-      const total = await calculateFolderUsage("/");
-      storageDiv.textContent = `Storage used: ${formatSize(total)}/${window.protectedGlobals.data.maxSpace} GB`;
     } catch (e) {
       console.error("updateStorageDisplay error:", e);
       storageDiv.textContent = "Storage used: —";
@@ -1770,7 +1818,7 @@ function makeIcon(type, size = 16) {
     hideContextMenu();
     if (options.scroll) scrollToSelected();
     // Show Empty Trash button only when inside .trash
-    const inTrash = currentPath.length >= 2 && currentPath[1] === ".trash";
+    const inTrash = currentPath.length == 2 && currentPath[1] === ".trash";
     emptyTrashBtn.style.display = inTrash ? "flex" : "none";
   }
 
@@ -2838,10 +2886,22 @@ function makeIcon(type, size = 16) {
     refreshBtn.appendChild(makeIcon('refresh',16));
     refreshBtn.appendChild(document.createTextNode('Refreshing...'));
     statusDiv.textContent = "Fetching Newest Files...";
-    await refreshCurrentFolder();
+    await refreshCurrentFolder({ force: true });
     refreshBtn.innerHTML = '';
     refreshBtn.appendChild(makeIcon('refresh',16));
     refreshBtn.appendChild(document.createTextNode('Refresh'));
+  };
+  recalculateStorageBtn.onclick = async () => {
+    try {
+      await withOperationStatus("Recalculating storage...", async () => {
+        const result = await window.protectedGlobals.repairQuotaCache();
+        if (result?.error) throw result;
+        await updateStorageDisplay();
+        return result;
+      }, "Storage recalculated.");
+    } catch (err) {
+      setOperationStatus(err.error || "Error recalculating storage.");
+    }
   };
   uploadBtn.onclick = () => fileInput.click();
   homeBtn.onclick = async () => {
@@ -2872,6 +2932,30 @@ function makeIcon(type, size = 16) {
         await refreshCurrentFolder();
       }, "Trash emptied.").catch(() => null);
     });
+  };
+  downloadBtn.onclick = async () => {
+    const files = selectedItems.filter((item) => !isFolderEntry(item));
+    if (!files.length) {
+      setOperationStatus("No files selected.");
+      return;
+    }
+
+    await withOperationStatus("Downloading files...", async () => {
+      for (const item of files) {
+        const content = await window.protectedGlobals.ReadFile(getEntryPath(item), { buffer: true, direct: true });
+        if (!content || content.error || typeof content === "string") continue;
+
+        const blob = content instanceof Blob ? content : new Blob([content], { type: "application/octet-stream" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = getEntryName(item);
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    }, `${files.length} file${files.length === 1 ? "" : "s"} downloaded.`, { noUpdate: true });
   };
 
   // --- Upload helpers ---
@@ -2992,6 +3076,7 @@ function makeIcon(type, size = 16) {
 
   // --- INIT ---
   statusDiv.textContent = "Loading...";
+  updateStorageDisplay();
   onlyLoadFolder(path);
 
   return {

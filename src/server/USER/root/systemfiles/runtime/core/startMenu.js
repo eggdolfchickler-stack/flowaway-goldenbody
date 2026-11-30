@@ -5,7 +5,6 @@ const styleTag = window.protectedGlobals.styleTag = document.createElement("styl
 styleTag.textContent = await window.protectedGlobals.ReadFile("systemfiles/runtime/core/stuff.css", {text: true, direct: true});
 document.head.appendChild(styleTag);
 window.protectedGlobals.renderAppsGrid = async function () {
-  if (!window.protectedGlobals._startMenuConfig) await window.protectedGlobals.loadStartMenuConfig();
   await window.protectedGlobals.renderPinnedAppsGrid();
   if (!window.protectedGlobals.apps) return;
 
@@ -195,7 +194,7 @@ const getBatteryIconSvg = function (level, charging) {
 };
 
 const syncStartMenuTheme = function () {
-  const isDark = !!(window.protectedGlobals && window.protectedGlobals.data && window.protectedGlobals.data.dark);
+  const isDark = window.protectedGlobals.data.dark;
   startMenu.classList.toggle('dark', isDark);
   startMenu.classList.toggle('light', !isDark);
 
@@ -320,7 +319,7 @@ document.body.appendChild(startMenu);
 
 // Load config on startup
 (async () => {
-  await loadStartMenuConfig();
+  await ensureStartMenuConfig();
   await window.protectedGlobals.loadAppsFromTree();
   let desktopScript = document.createElement("script");
   desktopScript.textContent = await window.protectedGlobals.ReadFile("systemfiles/runtime/core/desktop.js", { text: true, direct: true });
@@ -445,7 +444,7 @@ const bindStartMenuToolbar = function () {
   }
 };
 
-const switchTab = window.protectedGlobals.switchTab = function switchTab(tabName) {
+const switchTab = window.protectedGlobals.switchTab = function (tabName) {
   if (!tabName) return;
   window.protectedGlobals.activeStartTab = tabName;
   document
@@ -776,7 +775,7 @@ const createShortcutButton = function createShortcutButton(label, description, h
   btn.innerHTML = `<p>${label}</p><span>${description}</span>`;
 
   const applyShortcutButtonTheme = (state = "idle") => {
-    const isDark = !!(window.protectedGlobals && window.protectedGlobals.data && window.protectedGlobals.data.dark);
+    const isDark = window.protectedGlobals.data.dark;
     const idleBg = isDark ? '#1f1f1f' : '#ffffff';
     const hoverBg = isDark ? '#2a2a2a' : '#f3f4f6';
     const border = isDark ? '1px solid rgba(255,255,255,0.12)' : '1px solid rgba(15,23,42,0.08)';
@@ -1163,19 +1162,6 @@ if (navigator.getBattery) {
   var batteryNode = document.getElementById("batteryStatus");
   if (batteryNode) batteryNode.innerHTML = `${getBatteryIconSvg(0, false)}<span>N/A</span>`;
 }
-
-// ----------------- TOGGLE START MENU -----------------
-window.protectedGlobals.starthandler = () => {
-  if (!startMenu.isConnected) document.body.appendChild(startMenu);
-  if (window.protectedGlobals.data.taskbarOnTop) {startMenu.style.top = window.protectedGlobals.currentTaskbarHeight; startMenu.style.bottom = 'initial'} else {startMenu.style.bottom = window.protectedGlobals.currentTaskbarHeight; startMenu.style.top = 'initial'}
-
-  startMenu.style.display =
-    startMenu.style.display === "block" ? "none" : "block";
-  // Auto-switch to pinned tab when opening
-  if (startMenu.style.display === "block") {
-    switchTab("pinned");
-  }
-};
 
 // Note: App launching is now handled by createAppTile click handler
 // which closes the menu

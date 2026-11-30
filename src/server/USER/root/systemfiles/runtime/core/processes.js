@@ -54,26 +54,11 @@
           return nativeTerminate.apply(this, arguments);
         }
         worker.__TerminationGuard = true;
-        try {
-          if (window.protectedGlobals && typeof window.protectedGlobals.onWorkerTerminate === 'function') {
-            window.protectedGlobals.onWorkerTerminate(worker, arguments);
-          }
-        } catch (err) {}
         const result = nativeTerminate.apply(this, arguments);
         worker.__TerminationGuard = false;
         return result;
       };
     }
-
-    worker.addEventListener('message', function (event) {
-      if (!event || !event.data || event.data.type !== '___worker_event__') return;
-      try {
-        if (window.protectedGlobals && typeof window.protectedGlobals.onWorkerEvent === 'function') {
-          window.protectedGlobals.onWorkerEvent(worker, event.data);
-        }
-      } catch (err) {}
-    });
-
     return worker;
   };
 
@@ -105,7 +90,6 @@
   runtime.workerInstances = new WeakMap();
   runtime.hookStatus = {};
   runtime.hookStatus.iframe = { hookable: false, reason: "not-initialized", hooked: false, hookedCount: 0, observed: false };
-  runtime._nativeWorkerConstructor = null;
 
   function getFirstDefinedValue() {
     for (var i = 0; i < arguments.length; i++) {
@@ -398,7 +382,7 @@
 
     runtime.processes = filterPidFromProcessList(runtime.processes, pid);
 
-    if (window.protectedGlobals && Array.isArray(window.protectedGlobals.__processes)) {
+    if (Array.isArray(window.protectedGlobals.__processes)) {
       window.protectedGlobals.__processes = filterPidFromProcessList(window.protectedGlobals.__processes, pid);
     } else {
       window.protectedGlobals.__processes = runtime.processes.slice();
@@ -735,12 +719,6 @@
     }
 
     var nativeWorker = window.Worker;
-    if (runtime._nativeWorkerConstructor === nativeWorker) {
-      return true;
-    }
-
-    runtime._nativeWorkerConstructor = nativeWorker;
-
     function clearWorkerProcessEntry(workerInstance, reason) {
       if (!workerInstance || workerInstance.__ProcessCleared) {
         return false;
@@ -1054,10 +1032,6 @@
     runtime.iframeProcessBindings = {};
     runtime.workerProcessBindings = {};
     runtime.workerInstances = new WeakMap();
-    if (runtime._nativeWorkerConstructor && window) {
-      window.Worker = runtime._nativeWorkerConstructor;
-    }
-    runtime._nativeWorkerConstructor = null;
     runtime.hookStatus = {
       iframe: { hookable: false, reason: "disposed", hooked: false, hookedCount: 0, observed: false },
     };
@@ -1098,7 +1072,7 @@
       var opts = processObject.options && typeof processObject.options === 'object' ? processObject.options : {};
       var sourceVal = String(getFirstDefinedValue(processObject.source, opts.source, window.protectedGlobals.atTop + " (Inferred)", "") || "");
       // Infer appId from explicit appId or fallback to atTop/global
-      var appIdVal = String(getFirstDefinedValue(processObject.appId, window && window.protectedGlobals && window.protectedGlobals.atTop + " (Inferred)", "global"));
+      var appIdVal = String(getFirstDefinedValue(processObject.appId, window.protectedGlobals.atTop + " (Inferred)", "global"));
       var urlVal = String(getFirstDefinedValue(opts.scriptURL, opts.url, sourceVal, "") || "");
 
       flat.push({

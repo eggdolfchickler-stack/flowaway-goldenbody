@@ -679,7 +679,7 @@ await (async function () {
     right: '10px',
     zIndex: 100001,
     width: '360px',
-    maxHeight: '50vh',
+    maxHeight: '30vh',
     overflowY: 'auto',
     display: 'none',
     flexDirection: 'column',
@@ -782,7 +782,7 @@ await (async function () {
       });
 
       const closeBtn = document.createElement('button');
-      closeBtn.textContent = '✕';
+      closeBtn.innerHTML = window.protectedGlobals.windowControlSvgs.close;
       Object.assign(closeBtn.style, { position: 'absolute', right: '8px', top: '8px', border: 'none', background: 'transparent', cursor: 'pointer', color: window.protectedGlobals.data.dark ? '#ccc' : '#555', zIndex: 3, pointerEvents: 'auto' });
       closeBtn.addEventListener('click', function (ev) {
         ev.stopPropagation();
@@ -925,7 +925,21 @@ await (async function () {
           <span>${window.protectedGlobals.statusData.isCharging ? `${svgIcons.charge} Charging` : ''}</span>
         </div>
       </div>
-      
+        <div class="status-section">
+        <div class="status-section-title">DATE & TIME</div>
+        <div class="status-info">
+          <span id="status-date">${new Date().toLocaleDateString(undefined, {
+            weekday: 'short',
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric'
+          })}</span>
+          <span id="status-time">${new Date().toLocaleTimeString(undefined, {
+            hour: '2-digit',
+            minute: '2-digit'
+          })}</span>
+        </div>
+      </div>
         <div class="status-section">
         <div class="slider-container">
           <div class="slider-label">
@@ -1025,11 +1039,26 @@ await (async function () {
     
     // Update time display
     function updateTime() {
-    var now = new Date();
-    var hours = String(now.getHours()).padStart(2, '0');
-    var mins = String(now.getMinutes()).padStart(2, '0');
-    var ampm = now.getHours() >= 12 ? 'PM' : 'AM';
-    timeDisplay.textContent = hours + ':' + mins + ' ' + ampm;
+      var now = new Date();
+      var hour24 = now.getHours();
+      var hours = String(hour24 % 12 || 12).padStart(2, '0');
+      var mins = String(now.getMinutes()).padStart(2, '0');
+      var ampm = hour24 >= 12 ? 'PM' : 'AM';
+      timeDisplay.textContent = hours + ':' + mins + ' ' + ampm;
+
+      var dateText = statusMenu.querySelector('#status-date');
+      var timeText = statusMenu.querySelector('#status-time');
+      if (dateText) {
+        dateText.textContent = now.toLocaleDateString(undefined, {
+          weekday: 'short',
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric'
+        });
+      }
+      if (timeText) {
+        timeText.textContent = hours + ':' + mins + ' ' + ampm;
+      }
     }
     updateTime();
     window.protectedGlobals.updateTime = updateTime; // expose updateTime for external calls if needed
@@ -1655,6 +1684,23 @@ await (async function () {
   window.protectedGlobals._fullscreen = _fullscreen;
   let fullscreenbtn;
   let startbtn;
+  // ----------------- TOGGLE START MENU -----------------
+  window.protectedGlobals.starthandler = () => {
+    if (!window.protectedGlobals.startMenu.isConnected) document.body.appendChild(window.protectedGlobals.startMenu);
+    if (window.protectedGlobals.data.taskbarOnTop) {
+      window.protectedGlobals.startMenu.style.top = window.protectedGlobals.currentTaskbarHeight;
+      window.protectedGlobals.startMenu.style.bottom = 'initial'
+    } else {
+      window.protectedGlobals.startMenu.style.bottom = window.protectedGlobals.currentTaskbarHeight;
+      window.protectedGlobals.startMenu.style.top = 'initial'
+    }
+    window.protectedGlobals.startMenu.style.display =
+      window.protectedGlobals.startMenu.style.display === "block" ? "none" : "block";
+    // Auto-switch to pinned tab when opening
+    if (window.protectedGlobals.startMenu.style.display === "block") {
+      window.protectedGlobals.switchTab("pinned");
+    }
+  };
   if (window.protectedGlobals.data.dark) {
     fullscreenbtn = addTaskButton("⤢", window.protectedGlobals._fullscreen, false, '', '', true, false, false, { png: true, pngContent: fullScreenDarkImage, nonApp: true });
     startbtn = addTaskButton("▶", window.protectedGlobals.starthandler, false, '', '', true, false, true, { png: true, pngContent: startMenuDarkImage, nonApp: true });

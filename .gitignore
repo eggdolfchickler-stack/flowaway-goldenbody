@@ -1,25 +1,23 @@
 node_modules/
 
 # don't commit generated builds or env files
-src/client/*.min.*
-src/client/hammerhead.js
-src/client/worker-hammerhead.js
-src/client/transport-worker.js
+rhsrc/client/*.min.*
+rhsrc/client/hammerhead.js
+rhsrc/client/worker-hammerhead.js
+rhsrc/client/transport-worker.js
 .env
 
-# don't commit session, cache, and cf token data
+# don't commit cache, and cf token data, app store files, and moderation data
 cf-clearances/*
 src/server/zmcdfiles/
 archive/
 moderation/
+src/app-store/
 
 # but commit the empty folders
 !sessions/.gitkeep
 !cache-js/.gitkeep
 !cf-clearances/.gitkeep
-
-# ignore any custom configurations
-config.js
 
 # local scratch scripts and build tarballs
 test.sh

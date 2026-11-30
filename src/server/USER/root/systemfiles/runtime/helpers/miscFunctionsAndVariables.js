@@ -277,7 +277,7 @@ window.protectedGlobals.showModal = function(title, body, level, forceModal) {
 
   var closeBtn = document.createElement("button");
   closeBtn.type = "button";
-  closeBtn.textContent = "✕";
+  closeBtn.innerHTML = window.protectedGlobals.windowControlSvgs.close;
   Object.assign(closeBtn.style, {
     border: "none",
     background: "transparent",

@@ -4,7 +4,7 @@ const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
 const crypto = require('crypto');
-const { withUserLock, finalizeDownloadWithQuota } = require('./quotaFs');
+const { writeFileWithQuota } = require('./quotaFs');
 function getUserShard(username) {
   return crypto
     .createHash('sha256')
@@ -163,7 +163,6 @@ async function handleDownload(req, res) {
       destCandidate = await getUniquePath(destCandidate);
 
       // fetch remote resource and stream to file with redirect handling
-      const tmpPath = destCandidate + '.part';
 
       let responded = false;
       function safeRespond(code, obj) {
@@ -185,7 +184,6 @@ async function handleDownload(req, res) {
             if (resp.statusCode >= 300 && resp.statusCode < 400 && resp.headers.location) {
               console.log('[download] redirect', resp.statusCode, '->', resp.headers.location);
               if (redirectsLeft <= 0) {
-                fs.unlink(tmpPath, () => {});
                 return safeRespond(502, { error: 'Too many redirects' });
               }
               // follow relative or absolute location
@@ -197,66 +195,50 @@ async function handleDownload(req, res) {
             if (resp.statusCode < 200 || resp.statusCode >= 300) {
               console.log('[download] bad remote status', resp.statusCode);
               resp.resume();
-              fs.unlink(tmpPath, () => {});
               return safeRespond(502, { error: 'Bad response from remote', statusCode: resp.statusCode });
             }
 
-            const fileStream = fs.createWriteStream(tmpPath);
-
-            resp.pipe(fileStream);
-
             resp.on('error', (err) => {
-              fileStream.destroy();
-              fs.unlink(tmpPath, () => {});
               console.error('response stream error', err);
               return safeRespond(500, { error: 'response stream error', message: String(err) });
             });
 
-            fileStream.on('error', (err) => {
-              fileStream.destroy();
-              resp.resume();
-              fs.unlink(tmpPath, () => {});
-              console.error('file write error', err);
-              return safeRespond(500, { error: 'file write error', message: String(err) });
-            });
-
-            fileStream.on('finish', async () => {
+            // write to final destination
+            (async () => {
               try {
-                console.log('[download] fileStream finished for', urlStr);
+                await writeFileWithQuota(username, userRoot, destCandidate, resp, true);
 
-                await withUserLock(username, () => finalizeDownloadWithQuota(username, userRoot, tmpPath, destCandidate));
                 const relPath = path.relative(userRoot, destCandidate).replace(/\\/g, '/');
-                const resp = { success: true, path: relPath };
+                const downloadResponse = { success: true, path: relPath };
                 if (tokenToReturn) {
-                  resp.authToken = tokenToReturn;
-                  resp.token = tokenToReturn;
+                  downloadResponse.authToken = tokenToReturn;
+                  downloadResponse.token = tokenToReturn;
                 }
-                return safeRespond(200, resp);
-              } catch (e) {
-                console.error('finalize error', e);
-                return safeRespond(500, { error: 'finalize error', message: String(e) });
+                safeRespond(200, downloadResponse);
+              } catch (err) {
+                console.error('download write error', err);
+                safeRespond(err.code === 'QUOTA_EXCEEDED' ? 413 : 500, {
+                  error: err.code === 'QUOTA_EXCEEDED' ? 'Storage quota exceeded' : 'file write error',
+                  message: String(err),
+                });
               }
-            });
+            })();
           });
 
           req.on('error', (err) => {
-            fs.unlink(tmpPath, () => {});
             console.error('request error', err);
             return safeRespond(500, { error: 'request error', message: String(err) });
           });
 
-          // timeout to avoid hanging
           req.setTimeout(30000, () => {
             req.abort();
           });
         } catch (e) {
-          fs.unlink(tmpPath, () => {});
           console.error('fetchToFile error', e);
           return safeRespond(500, { error: 'fetchToFile error', message: String(e) });
         }
       }
 
-      // start
       fetchToFile(data.href);
 
     } catch (err) {

@@ -1,6 +1,6 @@
 "use strict";
 (function () {
-  window.protectedGlobals.osVersion = "v2.8.1";
+  window.protectedGlobals.osVersion = "v2.8.2";
   window.alert = () => {};
   window.confirm = () => true;
   window.prompt = () => null;

@@ -1,0 +1,14 @@
+{
+  "id": "App Store",
+  "label": "App Store",
+  "version": "1.0.0",
+  "jsFile": "appStore.js",
+  "iconFile": "icon.png",
+  "pngEnabled": true,
+  "requestAdminPerm": false,
+  "startupPos": {
+    "width": 700,
+    "height": 500
+  },
+  "headless": false
+}
